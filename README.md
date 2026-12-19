@@ -6,7 +6,10 @@ Reusable ERP building blocks, taken from our apps (t3test, magu, project_cost_tr
 npm install
 npm test            # every module's tests, on an in-memory Postgres (PGlite)
 npm run typecheck
+npm run dev         # the module catalog and API console at http://localhost:3000
 ```
+
+The catalog site (`app/`) is live at https://erp-modules-chi.vercel.app. It lists every module with its tables, permissions and routes, runs a sample sale and purchase through the real services, and has an API console. Its API runs on an in-memory Postgres (PGlite) inside each server instance, so the demo data resets when an instance restarts.
 
 ## Modules
 

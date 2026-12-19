@@ -1,0 +1,143 @@
+import { accessRoutes, createAccess, manifest as access } from "@erp/access";
+import { catalogRoutes, createCatalog, manifest as catalog } from "@erp/catalog";
+import { coreRoutes, createHandler, manifest as core, migrate, type ModuleManifest, type PaidLookup, type Pool, type RequestContext } from "@erp/core";
+import { createCustomers, customerRoutes, manifest as customers } from "@erp/customers";
+import { createEnquiries, enquiryRoutes, manifest as enquiries } from "@erp/enquiries";
+import { createExpenses, expenseRoutes, manifest as expenses } from "@erp/expenses";
+import { createIndents, indentRoutes, manifest as indents } from "@erp/indents";
+import { createInventory, inventoryRoutes, manifest as inventory } from "@erp/inventory";
+import { createInvoicing, invoiceRoutes, manifest as invoicing } from "@erp/invoicing";
+import { createLeads, leadRoutes, manifest as leads } from "@erp/leads";
+import { createManufacturing, manufacturingRoutes, manifest as manufacturing } from "@erp/manufacturing";
+import { createPayments, paymentRoutes, manifest as payments } from "@erp/payments";
+import { createProjects, projectRoutes, manifest as projects } from "@erp/projects";
+import { createPurchasing, purchasingRoutes, manifest as purchasing } from "@erp/purchasing";
+import { createQuotations, quotationRoutes, manifest as quotations } from "@erp/quotations";
+import { createSalesOrders, salesOrderRoutes, manifest as salesOrders } from "@erp/sales-orders";
+import { createVendors, vendorRoutes, manifest as vendors } from "@erp/vendors";
+
+/** Every module the demo runs, in the order they are listed. Cashflow has its own app and UI, so it is shown but not mounted. */
+export const manifests: ModuleManifest[] = [core, access, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects];
+
+/** Builds the services and their route groups on a pool. Nothing touches the database until a service is called. */
+export function wire(pool: Pool) {
+  const db = pool;
+  const company = () => ({ state: "Tamil Nadu" });
+
+  const accessService = createAccess({ db });
+  const customerService = createCustomers({ db });
+  const vendorService = createVendors({ db });
+  const catalogService = createCatalog({ db });
+  const inventoryService = createInventory({ db, items: catalogService.directory() });
+  const leadService = createLeads({ db });
+  const enquiryService = createEnquiries({ db, customers: customerService.directory() });
+  const quotationService = createQuotations({ db, customers: customerService.directory(), enquiries: enquiryService.link(), company });
+
+  let paymentService!: ReturnType<typeof createPayments>;
+  let invoiceService!: ReturnType<typeof createInvoicing>;
+  const paid: PaidLookup = { paidAgainst: (...a) => paymentService.paidLookup().paidAgainst(...a) };
+
+  const orderService = createSalesOrders({
+    db,
+    customers: customerService.directory(),
+    quotations: quotationService.orderSource(),
+    enquiries: enquiryService.link(),
+    company,
+    paid,
+    invoiced: { invoicedQty: (...a) => invoiceService.invoicedLookup().invoicedQty(...a) },
+  });
+  invoiceService = createInvoicing({ db, customers: customerService.directory(), sources: { "sales-order": orderService.billable() }, paid, company });
+  const purchasingService = createPurchasing({ db, vendors: vendorService.directory(), categories: catalogService.categoryDirectory(), paid, stock: inventoryService.stockPort(), company });
+  const expenseService = createExpenses({ db, vendors: vendorService.directory(), categories: catalogService.categoryDirectory(), purchaseOrders: purchasingService.poLookup(), paid });
+  paymentService = createPayments({
+    db,
+    customers: customerService.directory(),
+    vendors: vendorService.directory(),
+    documents: {
+      "sales-order": { direction: "in", source: orderService.payable(), label: "order" },
+      invoice: { direction: "in", source: invoiceService.payable(), label: "invoice" },
+      "purchase-order": { direction: "out", source: purchasingService.payable(), label: "purchase order" },
+      expense: { direction: "out", source: expenseService.payable(), label: "expense" },
+    },
+  });
+  const manufacturingService = createManufacturing({ db, stock: inventoryService.stockPort(), items: catalogService.directory(), targets: { "sales-order": orderService.productionTarget() } });
+  const indentService = createIndents({ db, stock: inventoryService.stockPort(), approvalChain: ["manager"] });
+  const projectService = createProjects({ db, customers: customerService.directory(), costSources: [purchasingService.projectCosts(), expenseService.projectCosts()] });
+
+  const services = {
+    access: accessService,
+    customers: customerService,
+    vendors: vendorService,
+    catalog: catalogService,
+    inventory: inventoryService,
+    leads: leadService,
+    enquiries: enquiryService,
+    quotations: quotationService,
+    orders: orderService,
+    invoicing: invoiceService,
+    payments: paymentService,
+    purchasing: purchasingService,
+    expenses: expenseService,
+    manufacturing: manufacturingService,
+    indents: indentService,
+    projects: projectService,
+  };
+  const groups = [
+    coreRoutes(pool),
+    accessRoutes(accessService),
+    customerRoutes(customerService),
+    vendorRoutes(vendorService),
+    catalogRoutes(catalogService),
+    leadRoutes(leadService),
+    enquiryRoutes(enquiryService),
+    quotationRoutes(quotationService),
+    salesOrderRoutes(orderService),
+    invoiceRoutes(invoiceService),
+    paymentRoutes(paymentService),
+    purchasingRoutes(purchasingService),
+    expenseRoutes(expenseService),
+    inventoryRoutes(inventoryService),
+    manufacturingRoutes(manufacturingService),
+    indentRoutes(indentService),
+    projectRoutes(projectService),
+  ];
+  return { services, groups };
+}
+
+/** Everyone using the demo acts as this admin in one shared workspace. */
+export const demoCtx: RequestContext = { workspaceId: "demo", actor: "visitor@demo", permissions: "*", roles: ["admin"], timeZone: "Asia/Kolkata" };
+
+export type Erp = ReturnType<typeof wire> & { handler: (request: Request) => Promise<Response>; startedAt: string };
+
+let ready: Promise<Erp> | null = null;
+
+/**
+ * The live demo: an in-memory Postgres (PGlite) inside the server, with every module's tables.
+ * Its data lasts as long as the server instance, and resets when it restarts.
+ */
+export function erp(): Promise<Erp> {
+  ready ??= (async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const pg = new PGlite();
+    // PGlite runs one query at a time; a connection is the same database.
+    const query = (text: string, params?: unknown[]) => pg.query(text, params as any[]) as Promise<{ rows: any[] }>;
+    const pool: Pool = { query, connect: async () => ({ query, release() {} }) };
+    await migrate(pool, manifests);
+    const wired = wire(pool);
+    const handler = createHandler({ basePath: "/api/erp", getContext: () => demoCtx, groups: wired.groups });
+    return { ...wired, handler, startedAt: new Date().toISOString() };
+  })().catch((error) => {
+    ready = null;
+    throw error;
+  });
+  return ready;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Runs one request at a time: PGlite has a single session, so concurrent transactions would mix. */
+export function serial<T>(run: () => Promise<T>): Promise<T> {
+  const next = queue.then(run, run);
+  queue = next.catch(() => undefined);
+  return next;
+}

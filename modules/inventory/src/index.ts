@@ -220,6 +220,14 @@ create table in_counts (
 );
 `,
     },
+    {
+      // Movements in one transaction share created_at, so the ledger needs its own order.
+      name: "002_movement_order",
+      sql: `
+alter table in_movements add column seq bigserial;
+create index in_movements_seq_idx on in_movements (workspace_id, item_id, seq);
+`,
+    },
   ],
 };
 
@@ -509,7 +517,7 @@ export function createInventory(options: InventoryOptions) {
         `select ${movements.cols("m")} from in_movements m
          where m.workspace_id = $1 and m.item_id = $2 and ($3::uuid is null or m.location_id = $3)
            and ($4::date is null or m.moved_on >= $4) and ($5::date is null or m.moved_on <= $5)
-         order by m.created_at, m.id limit $6`,
+         order by m.seq limit $6`,
         [ctx.workspaceId, itemId, query.locationId ?? null, query.from ?? null, query.to ?? null, query.limit ?? 1000],
       );
       return rows.map(movements.map);
@@ -541,7 +549,7 @@ export function createInventory(options: InventoryOptions) {
     },
 
     /** Movements made by a document (e.g. a goods receipt), to show on it. */
-    byReference: (ctx: Ctx, refType: string, refId: string) => movements.find(db, { workspaceId: ctx.workspaceId, refType, refId }, { orderBy: "created_at" }),
+    byReference: (ctx: Ctx, refType: string, refId: string) => movements.find(db, { workspaceId: ctx.workspaceId, refType, refId }, { orderBy: "seq" }),
 
     /** For purchasing (goods receipts) and manufacturing (materials and output). */
     stockPort: (): StockPort => port,
