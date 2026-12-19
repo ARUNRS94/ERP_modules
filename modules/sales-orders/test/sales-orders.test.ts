@@ -16,7 +16,6 @@ async function setup(extra: Partial<Parameters<typeof createSalesOrders>[0]> = {
     db: pool,
     customers: customers.directory(),
     quotations: quotations.orderSource(),
-    enquiries: enquiries.link(),
     onStatusChange: async (_q, _c, o, from, to) => void statusLog.push(`${o.orderNo}:${from ?? "new"}→${to}`),
     ...extra,
   });
@@ -46,30 +45,36 @@ describe("sales orders", () => {
     expect(statusLog).toEqual(["SO-00001:new→order_received", "SO-00001:order_received→confirmed", "SO-00001:confirmed→delivered"]);
   });
 
-  test("saved from a confirmed quotation with adjusted quantities", async () => {
+  test("saved from a quotation revision with adjusted quantities", async () => {
     const { orders, quotations, enquiries, acme } = await setup();
-    const e = await enquiries.create(ctx, { type: "new_order", customerId: acme.id, items: [{ name: "Crib", quantity: 2 }] });
-    const qt = await quotations.create(ctx, { enquiryId: e.id, customerId: acme.id, lines: [crib] });
-    await rejects(orders.createFromQuotation(ctx, qt.id), /Confirm QT-00001/);
-    await quotations.markSent(ctx, qt.id);
-    await quotations.attachCustomerPo(ctx, qt.id, { poNo: "PO-9" });
-    const o = await orders.createFromQuotation(ctx, qt.id, { lines: [{ ...crib, quantity: 3 }] });
-    expect(o).toMatchObject({ status: "confirmed", quotationId: qt.id, enquiryId: e.id, customerPoNo: "PO-9", grandTotal: 53100 });
-    expect((await quotations.get(ctx, qt.id)).status).toBe("ordered");
+    const e = await enquiries.create(ctx, { type: "Nursery", customerId: acme.id });
+    const qt = await quotations.create(ctx, { enquiryId: e.id });
+    const rev0 = (await quotations.get(ctx, qt.id)).draft!;
+    await quotations.saveRevision(ctx, rev0.id, { items: [{ element: "Crib", subItem: "White", qty: 2, rate: 15000 }] });
+    await quotations.send(ctx, rev0.id);
+    const o = await orders.createFromQuotation(ctx, qt.id, { revisionId: rev0.id, lines: [{ ...crib, quantity: 3 }] });
+    expect(o).toMatchObject({ status: "confirmed", quotationId: qt.id, enquiryId: e.id, channelRef: "ENQ-00001 Rev 0", grandTotal: 53100 });
+    expect((await quotations.get(ctx, qt.id))).toMatchObject({ status: "accepted", orderId: o.id });
     expect((await enquiries.get(ctx, e.id)).status).toBe("converted");
+    await rejects(orders.createFromQuotation(ctx, qt.id), /already an order/);
+
+    const e2 = await enquiries.create(ctx, { type: "Nursery", customerId: acme.id });
+    const qt2 = await quotations.create(ctx, { enquiryId: e2.id });
+    await quotations.saveRevision(ctx, (await quotations.get(ctx, qt2.id)).draft!.id, { items: [{ element: "Crib", qty: 1, rate: 15000 }] });
+    const o2 = await orders.createFromQuotation(ctx, qt2.id);
+    expect((await orders.get(ctx, o2.id)).lines[0]).toMatchObject({ name: "Crib", quantity: 1, taxRate: 18, lineTotal: 17700 });
   });
 
   test("service orders are numbered after the order they service", async () => {
-    const { orders, enquiries, acme } = await setup({ serviceTaxRate: 18 });
+    const { orders, acme } = await setup({ serviceTaxRate: 18 });
     const parent = await orders.create(ctx, { customerId: acme.id, lines: [crib] });
-    const ask = () =>
-      enquiries.create(ctx, { type: "service", customerId: acme.id, referenceType: "sales-order", referenceId: parent.id, issue: "Wobbly leg" });
-    const s1 = await orders.createServiceOrder(ctx, (await ask()).id);
-    const s2 = await orders.createServiceOrder(ctx, (await ask()).id);
+    const s1 = await orders.createServiceOrder(ctx, parent.id, { issue: "Wobbly leg" });
+    const s2 = await orders.createServiceOrder(ctx, parent.id, { lines: [{ name: "Replace mattress", quantity: 1, unitPrice: 2000, taxRate: 18 }] });
     expect([s1.orderNo, s2.orderNo]).toEqual(["SO-00001S", "SO-00001S2"]);
     const full = await orders.get(ctx, s1.id);
-    expect(full).toMatchObject({ type: "service", parentOrderId: parent.id, grandTotal: 0, status: "confirmed" });
-    expect(full.lines[0]).toMatchObject({ name: "Service visit", taxRate: 18 });
+    expect(full).toMatchObject({ type: "service", parentOrderId: parent.id, grandTotal: 0, status: "confirmed", notes: "Issue: Wobbly leg" });
+    expect(full.lines[0]).toMatchObject({ name: "Service visit", description: "Wobbly leg", taxRate: 18 });
+    expect(s2.grandTotal).toBe(2360);
   });
 
   test("payment state", () => {

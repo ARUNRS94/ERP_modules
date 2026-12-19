@@ -190,6 +190,8 @@ export const zLeadInput = z.object({
   expectedValue: zPositive.nullish().transform((v) => v ?? null),
   expectedDate: zOptDate,
   requirements: zOptText(4000),
+  /** The customer record, when the lead is for an existing customer (needed later to make an order). */
+  customerId: zOptRef,
   details: z.record(z.string().max(60), z.unknown()).default({}),
 });
 export type LeadInput = z.input<typeof zLeadInput>;
@@ -365,6 +367,30 @@ export function createLeads(options: LeadsOptions) {
         bySource: [...bySource.values()].sort((a, b) => b.total - a.total),
         winRate: closed ? Math.round((byStatus.won / closed) * 1000) / 10 : null,
         openValue: rows.filter((r) => !["won", "lost"].includes(r.status)).reduce((a, r) => a + Number(r.value), 0),
+      };
+    },
+
+    /**
+     * For the enquiries module (purplerings' flow): a lead splits into enquiries, its first enquiry
+     * qualifies it, an order wins it, and it is lost only when every enquiry is lost or cancelled.
+     * These moves skip the manual status rules, which are for people changing a lead by hand.
+     */
+    enquiryLink() {
+      const move = async (q: Queryable, ctx: Ctx, id: string, from: readonly LeadStatus[] | "any", to: LeadStatus, reason: string | null = null) => {
+        const l = await lock(q, ctx, id);
+        if (l.status === to || (from !== "any" && !from.includes(l.status))) return;
+        await leads.update(q, { id }, { status: to, lostReason: to === "lost" ? reason : null, updatedAt: new Date().toISOString() });
+        await audit(q, ctx, { module: "leads", entity: "lead", entityId: id, ref: l.leadNo, action: "status", details: { from: l.status, to, reason, by: "enquiries" } });
+      };
+      return {
+        async get(q: Queryable, ctx: Ctx, id: string, lockRow = false) {
+          const l = lockRow ? await lock(q, ctx, id) : await leads.one(q, { workspaceId: ctx.workspaceId, id });
+          return l && { id: l.id, leadNo: l.leadNo, name: l.name, phone: l.phone, email: l.email, customerId: l.customerId, status: l.status };
+        },
+        qualified: (q: Queryable, ctx: Ctx, id: string) => move(q, ctx, id, ["new", "contacted"], "qualified"),
+        won: (q: Queryable, ctx: Ctx, id: string) => move(q, ctx, id, "any", "won"),
+        lost: (q: Queryable, ctx: Ctx, id: string, reason: string) => move(q, ctx, id, ["new", "contacted", "qualified", "proposal"], "lost", reason),
+        reopened: (q: Queryable, ctx: Ctx, id: string) => move(q, ctx, id, ["lost"], "qualified"),
       };
     },
 

@@ -43,8 +43,15 @@ export async function createErp(pool: Pool, session: (request: Request) => Promi
   const catalogService = createCatalog({ db });
   const inventoryService = createInventory({ db, items: catalogService.directory() });
   const leadService = createLeads({ db });
-  const enquiryService = createEnquiries({ db, customers: customerService.directory() });
-  const quotationService = createQuotations({ db, customers: customerService.directory(), enquiries: enquiryService.link(), company });
+  // Enquiries tell quotations when they are lost, and quotations tell enquiries when they are sent or ordered.
+  let quotationService!: ReturnType<typeof createQuotations>;
+  const enquiryService = createEnquiries({
+    db,
+    leads: leadService.enquiryLink(),
+    customers: customerService.directory(),
+    quotations: { closed: (...a) => quotationService.enquiryHooks().closed(...a) },
+  });
+  quotationService = createQuotations({ db, customers: customerService.directory(), enquiries: enquiryService.link() });
 
   // Orders, invoices and payments refer to each other, so the lookups are resolved lazily.
   let paymentService!: ReturnType<typeof createPayments>;
@@ -55,7 +62,6 @@ export async function createErp(pool: Pool, session: (request: Request) => Promi
     db,
     customers: customerService.directory(),
     quotations: quotationService.orderSource(),
-    enquiries: enquiryService.link(),
     company,
     paid,
     invoiced: { invoicedQty: (...a) => invoiceService.invoicedLookup().invoicedQty(...a) },

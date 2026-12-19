@@ -21,8 +21,8 @@ The catalog site (`app/`) is live at https://erp-modules-chi.vercel.app. It list
 | [vendors](modules/vendors) | Vendors with bank/UPI details, categories, rating | t3test, project_cost_tracker |
 | [catalog](modules/catalog) | Items, categories, units, tax codes, variant attributes, price lists | magu, t3test, project_cost_tracker |
 | [leads](modules/leads) | Leads, follow-ups, funnel | purplerings |
-| [enquiries](modules/enquiries) | Configurable enquiry types (new order, AMC, service), items, comments | t3test |
-| [quotations](modules/quotations) | Quotations with revisions (-R1), costs/margins, customer PO attachment | t3test |
+| [enquiries](modules/enquiries) | A lead's enquiries (E-00001-1, -2…) with event, budget, seriousness and lost reasons | purplerings |
+| [quotations](modules/quotations) | One quotation per enquiry in locked revisions (Rev 0, 1…), diffs, costs/margins | purplerings |
 | [sales-orders](modules/sales-orders) | Orders with a configurable status flow, advances, production and delivery tracking, service orders | magu, t3test |
 | [invoicing](modules/invoicing) | GST invoices from orders (partial), direct invoices, advance applied, cancel and re-issue, aging | t3test, magu |
 | [payments](modules/payments) | Receipts and payouts against any document, voids, duplicate checks, party ledger | t3test, magu |

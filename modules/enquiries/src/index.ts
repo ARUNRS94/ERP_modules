@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  assertStatus,
   audit,
   conflict,
   defineTable,
@@ -7,16 +8,16 @@ import {
   invalid,
   nextNumber,
   notFound,
+  round2,
   route,
   today,
   toDb,
   zDate,
-  zEmail,
   zListQuery,
+  zMoney,
   zOptDate,
   zOptRef,
   zOptText,
-  zRef,
   zText,
   type Ctx,
   type Db,
@@ -27,451 +28,432 @@ import {
   type RouteGroup,
 } from "@erp/core";
 
-export const ENQUIRY_STATUSES = ["open", "quoted", "converted", "lost", "closed"] as const;
+/*
+ * Enquiries, as purplerings runs them: a lead (one client) splits into one enquiry per event or job
+ * (Reception, Mehendi, Cocktail… or Kitchen, Wardrobes…). Each is quoted, revised and converted to an
+ * order on its own, or lost with a reason. Enquiry numbers come from the lead: PR-L-500 → PR-E-500-1.
+ */
+
+export const ENQUIRY_STATUSES = ["ongoing", "quoted", "on_hold", "converted", "lost", "cancelled"] as const;
 export type EnquiryStatus = (typeof ENQUIRY_STATUSES)[number];
-export const TEMPERATURES = ["cold", "warm", "hot"] as const;
-export type Temperature = (typeof TEMPERATURES)[number];
 
-/** A kind of enquiry and what it must carry. */
-export interface EnquiryType {
-  key: string;
-  label: string;
-  /** Needs at least one item. */
-  requiresItems?: boolean;
-  /** Needs a reference to an existing record, e.g. the order a service call is about. */
-  requiresReference?: boolean;
-  /** Needs a description of the issue (complaints, service calls). */
-  requiresIssue?: boolean;
-  /** Has a from–to period (AMC, rentals, subscriptions). */
-  hasPeriod?: boolean;
-  /** Goes through a quotation. Types that don't (service calls) become orders directly. Default true. */
-  quotable?: boolean;
-}
+/** How likely it is to close: 25, 50, 75 or 100 per cent. */
+export const SERIOUSNESS = ["S25", "S50", "S75", "S100"] as const;
+export type Seriousness = (typeof SERIOUSNESS)[number];
 
-/** New order, AMC and service, as in the T3Test portal. */
-export const DEFAULT_TYPES: EnquiryType[] = [
-  { key: "new_order", label: "New Order", requiresItems: true },
-  { key: "amc", label: "AMC", hasPeriod: true },
-  { key: "service", label: "Service", requiresReference: true, requiresIssue: true, quotable: false },
-];
+export const CONTACT_MODES = ["call", "mail", "meet", "whatsapp", "video"] as const;
+export type ContactMode = (typeof CONTACT_MODES)[number];
+
+/** Statuses that still count as alive: the lead isn't lost while one of these remains. */
+const ALIVE: readonly EnquiryStatus[] = ["ongoing", "quoted", "on_hold", "converted"];
+/** Statuses in which an enquiry can be quoted, revised or converted. */
+export const OPEN: readonly EnquiryStatus[] = ["ongoing", "quoted", "on_hold"];
 
 export interface Enquiry {
   id: string;
   workspaceId: string;
   enquiryNo: string;
-  enquiryDate: string;
-  type: string;
-  customerId: string;
-  customerName: string;
-  siteId: string | null;
   leadId: string | null;
-  contactPerson: string | null;
-  contactMobile: string | null;
-  contactEmail: string | null;
-  /** How it came in: phone, email, website, visit, reference… */
-  source: string | null;
-  subject: string | null;
-  specification: string | null;
-  requiredBy: string | null;
-  issue: string | null;
-  /** The record it is about, e.g. ("sales-order", id, "SO-00012"). */
-  referenceType: string | null;
-  referenceId: string | null;
-  referenceNo: string | null;
-  periodFrom: string | null;
-  periodTo: string | null;
-  temperature: Temperature;
+  /** Position within the lead: the 1 in PR-E-500-1. */
+  idx: number | null;
+  customerId: string | null;
+  /** The client's name, copied from the customer or lead. */
+  clientName: string;
+  /** What the enquiry is for: an event type (Reception, Mehendi) or a job (Kitchen, Wardrobes). */
+  type: string;
+  category: string | null;
+  scope: string | null;
+  /** What the client needs, e.g. Decor, Flowers, Stage, Sound, Light. Quotation items are grouped by these. */
+  aspects: string[];
+  /** The event, delivery or need-by date. */
+  eventDate: string | null;
+  /** "Dates are not finalised." */
+  dateTentative: boolean;
+  eventTime: string | null;
+  venue: string | null;
+  guests: string | null;
+  budget: number | null;
+  budgetApprox: boolean;
+  seriousness: Seriousness;
+  contactMode: ContactMode;
+  expectedMeet: string | null;
+  actualMeet: string | null;
+  handledBy: string | null;
   status: EnquiryStatus;
-  closeReason: string | null;
-  /** The order made from it (via a quotation, or directly). */
-  orderId: string | null;
+  lostReason: string | null;
+  lostRemarks: string | null;
+  lostOn: string | null;
+  notes: string | null;
   createdAt: string;
   createdBy: string | null;
   updatedAt: string;
-  updatedBy: string | null;
-}
-
-export interface EnquiryItem {
-  id: string;
-  enquiryId: string;
-  lineNo: number;
-  itemId: string | null;
-  name: string;
-  specification: string | null;
-  quantity: number;
-  uom: string;
-}
-
-export interface EnquiryComment {
-  id: string;
-  enquiryId: string;
-  comment: string;
-  at: string;
-  actor: string | null;
 }
 
 const enquiries = defineTable<Enquiry>("eq_enquiries", {
   id: "text",
   workspaceId: "text",
   enquiryNo: "text",
-  enquiryDate: "date",
-  type: "text",
-  customerId: "text",
-  customerName: "text",
-  siteId: "text",
   leadId: "text",
-  contactPerson: "text",
-  contactMobile: "text",
-  contactEmail: "text",
-  source: "text",
-  subject: "text",
-  specification: "text",
-  requiredBy: "date",
-  issue: "text",
-  referenceType: "text",
-  referenceId: "text",
-  referenceNo: "text",
-  periodFrom: "date",
-  periodTo: "date",
-  temperature: "text",
+  idx: "int",
+  customerId: "text",
+  clientName: "text",
+  type: "text",
+  category: "text",
+  scope: "text",
+  aspects: "json",
+  eventDate: "date",
+  dateTentative: "bool",
+  eventTime: "text",
+  venue: "text",
+  guests: "text",
+  budget: "num",
+  budgetApprox: "bool",
+  seriousness: "text",
+  contactMode: "text",
+  expectedMeet: "date",
+  actualMeet: "date",
+  handledBy: "text",
   status: "text",
-  closeReason: "text",
-  orderId: "text",
+  lostReason: "text",
+  lostRemarks: "text",
+  lostOn: "date",
+  notes: "text",
   createdAt: "time",
   createdBy: "text",
   updatedAt: "time",
-  updatedBy: "text",
-});
-const items = defineTable<EnquiryItem>("eq_items", {
-  id: "text",
-  enquiryId: "text",
-  lineNo: "int",
-  itemId: "text",
-  name: "text",
-  specification: "text",
-  quantity: "num",
-  uom: "text",
-});
-const comments = defineTable<EnquiryComment>("eq_comments", {
-  id: "text",
-  enquiryId: "text",
-  comment: "text",
-  at: "time",
-  actor: "text",
 });
 
 export const manifest: ModuleManifest = {
   name: "enquiries",
   dependsOn: ["core"],
-  permissions: { "enquiries.view": "See enquiries", "enquiries.manage": "Add and work enquiries" },
+  permissions: {
+    "enquiries.view": "See enquiries",
+    "enquiries.manage": "Add and change enquiries, put them on hold, mark them lost or cancelled",
+    "enquiries.reopen": "Re-open lost, cancelled or on-hold enquiries",
+  },
   migrations: [
     {
       name: "001_init",
       sql: `
+-- One enquiry per event or job of a lead (purplerings). Numbers never change once issued.
 create table eq_enquiries (
   id uuid primary key default gen_random_uuid(),
   workspace_id text not null,
   enquiry_no text not null,
-  enquiry_date date not null,
-  type text not null,
-  customer_id text not null,
-  customer_name text not null,
-  site_id text,
   lead_id text,
-  contact_person text,
-  contact_mobile text,
-  contact_email text,
-  source text,
-  subject text,
-  specification text,
-  required_by date,
-  issue text,
-  reference_type text,
-  reference_id text,
-  reference_no text,
-  period_from date,
-  period_to date,
-  temperature text not null default 'warm' check (temperature in ('cold', 'warm', 'hot')),
-  status text not null default 'open' check (status in ('open', 'quoted', 'converted', 'lost', 'closed')),
-  close_reason text,
-  order_id text,
+  idx int,
+  customer_id text,
+  client_name text not null,
+  type text not null,
+  category text,
+  scope text,
+  aspects jsonb not null default '[]'::jsonb,
+  event_date date,
+  date_tentative boolean not null default false,
+  event_time text,
+  venue text,
+  guests text,
+  budget numeric(14,2),
+  budget_approx boolean not null default true,
+  seriousness text not null default 'S25' check (seriousness in ('S25', 'S50', 'S75', 'S100')),
+  contact_mode text not null default 'call' check (contact_mode in ('call', 'mail', 'meet', 'whatsapp', 'video')),
+  expected_meet date,
+  actual_meet date,
+  handled_by text,
+  status text not null default 'ongoing' check (status in ('ongoing', 'quoted', 'on_hold', 'converted', 'lost', 'cancelled')),
+  lost_reason text,
+  lost_remarks text,
+  lost_on date,
+  notes text,
   created_at timestamptz not null default now(),
   created_by text,
   updated_at timestamptz not null default now(),
-  updated_by text,
-  unique (workspace_id, enquiry_no)
+  check (lead_id is not null or customer_id is not null)
 );
-create index eq_enquiries_status_idx on eq_enquiries (workspace_id, status, enquiry_date desc);
-create index eq_enquiries_customer_idx on eq_enquiries (workspace_id, customer_id);
-
-create table eq_items (
-  id uuid primary key default gen_random_uuid(),
-  enquiry_id uuid not null references eq_enquiries(id) on delete cascade,
-  line_no int not null,
-  item_id text,
-  name text not null,
-  specification text,
-  quantity numeric(14,3) not null check (quantity > 0),
-  uom text not null default 'nos'
-);
-create index eq_items_enquiry_idx on eq_items (enquiry_id);
-
-create table eq_comments (
-  id uuid primary key default gen_random_uuid(),
-  enquiry_id uuid not null references eq_enquiries(id) on delete cascade,
-  comment text not null,
-  at timestamptz not null default now(),
-  actor text
-);
-create index eq_comments_enquiry_idx on eq_comments (enquiry_id, at);
+create unique index eq_enquiries_no_uq on eq_enquiries (workspace_id, enquiry_no);
+create unique index eq_enquiries_lead_idx_uq on eq_enquiries (workspace_id, lead_id, idx) where lead_id is not null;
+create index eq_enquiries_status_idx on eq_enquiries (workspace_id, status);
+create index eq_enquiries_date_idx on eq_enquiries (workspace_id, event_date);
 `,
     },
   ],
 };
 
-export const zEnquiryItem = z.object({
-  itemId: zOptRef,
-  name: zText(200).min(1, "Enter the item name."),
-  specification: zOptText(4000),
-  quantity: z.number().positive("Quantity must be above 0."),
-  uom: zText(16).default("nos"),
-});
 export const zEnquiryInput = z.object({
-  enquiryDate: zDate.optional(),
-  type: z.string().min(1, "Choose the enquiry type."),
-  customerId: zRef,
-  siteId: zOptRef,
+  /** The lead it belongs to. Give a lead, a customer, or both. */
   leadId: zOptRef,
-  contactPerson: zOptText(120),
-  contactMobile: zOptText(20),
-  contactEmail: zEmail,
-  source: zOptText(60),
-  subject: zOptText(250),
-  specification: zOptText(8000),
-  requiredBy: zOptDate,
-  issue: zOptText(4000),
-  referenceType: zOptText(40),
-  referenceId: zOptRef,
-  referenceNo: zOptText(60),
-  periodFrom: zOptDate,
-  periodTo: zOptDate,
-  temperature: z.enum(TEMPERATURES).default("warm"),
-  items: z.array(zEnquiryItem).max(500).default([]),
-  /** First comment, saved with a new enquiry. */
-  comment: zOptText(4000),
+  customerId: zOptRef,
+  type: zText(80).min(1, "Choose what the enquiry is for (e.g. Reception)."),
+  category: zOptText(80),
+  scope: zOptText(200),
+  aspects: z.array(zText(60).min(1)).max(50).default([]),
+  eventDate: zOptDate,
+  dateTentative: z.boolean().default(false),
+  eventTime: zOptText(60),
+  venue: zOptText(300),
+  guests: zOptText(60),
+  budget: zMoney.min(0).nullish().transform((v) => v ?? null),
+  budgetApprox: z.boolean().default(true),
+  seriousness: z.enum(SERIOUSNESS).default("S25"),
+  contactMode: z.enum(CONTACT_MODES).default("call"),
+  expectedMeet: zOptDate,
+  actualMeet: zOptDate,
+  handledBy: zOptText(120),
+  notes: zOptText(4000),
 });
 export type EnquiryInput = z.input<typeof zEnquiryInput>;
 
-/**
- * What quotations and sales orders use to work with enquiries, inside their own transaction.
- * Implemented by `enquiries.link()`.
- */
+/** A lead as enquiries need it (leads.enquiryLink() provides one). */
+export interface LeadPort {
+  get(
+    q: Queryable,
+    ctx: Ctx,
+    id: string,
+    lock?: boolean,
+  ): Promise<{ id: string; leadNo: string; name: string; customerId: string | null; status: string } | null>;
+  /** The lead's first enquiry: a new or contacted lead becomes qualified. */
+  qualified(q: Queryable, ctx: Ctx, id: string): Promise<void>;
+  /** An enquiry became an order. */
+  won(q: Queryable, ctx: Ctx, id: string): Promise<void>;
+  /** Every enquiry of the lead is lost or cancelled. */
+  lost(q: Queryable, ctx: Ctx, id: string, reason: string): Promise<void>;
+  /** A lost enquiry was re-opened. */
+  reopened(q: Queryable, ctx: Ctx, id: string): Promise<void>;
+}
+
+/** What enquiries tell the quotations module (quotations.enquiryHooks() provides it). */
+export interface QuotationHooks {
+  /** The enquiry was lost or cancelled: its draft and sent revisions are rejected. */
+  closed(q: Queryable, ctx: Ctx, enquiryId: string): Promise<void>;
+}
+
+/** What quotations need from an enquiry (enquiries.link() provides it). */
 export interface EnquiryLink {
-  /** Checks a quotation may be made for the enquiry and marks it quoted. */
-  quote(q: Queryable, ctx: Ctx, enquiryId: string, customerId: string): Promise<{ enquiryNo: string }>;
-  /** Reads an enquiry that becomes an order directly (e.g. a service call), with its items. */
-  forOrder(q: Queryable, ctx: Ctx, enquiryId: string): Promise<{ enquiry: Enquiry; items: EnquiryItem[] }>;
-  converted(q: Queryable, ctx: Ctx, enquiryId: string, orderId: string): Promise<void>;
-  lost(q: Queryable, ctx: Ctx, enquiryId: string, reason: string | null): Promise<void>;
-  comment(q: Queryable, ctx: Ctx, enquiryId: string, text: string): Promise<void>;
+  forQuote(
+    q: Queryable,
+    ctx: Ctx,
+    id: string,
+    lock?: boolean,
+  ): Promise<{ id: string; enquiryNo: string; status: EnquiryStatus; customerId: string | null; clientName: string; leadId: string | null; aspects: string[] }>;
+  /** A revision was sent: an ongoing or on-hold enquiry becomes quoted. */
+  quoted(q: Queryable, ctx: Ctx, id: string): Promise<void>;
+  /** A revision became an order: the enquiry is converted and its lead won. */
+  converted(q: Queryable, ctx: Ctx, id: string): Promise<void>;
 }
 
 export interface EnquiriesOptions {
   db: Pool | Db;
-  /** Resolves the customer's name (customers.directory(), or your own). */
-  customers: PartyDirectory;
-  types?: EnquiryType[];
-  /** Default "ENQ-{seq:5}". */
+  leads?: LeadPort;
+  customers?: PartyDirectory;
+  quotations?: QuotationHooks;
+  /**
+   * The enquiry number for a lead's nth enquiry. Default: the lead number with "L-" turned into "E-",
+   * then "-n" (L-00001 → E-00001-1, PR-L-500 → PR-E-500-1).
+   */
+  numberFromLead?: (leadNo: string, idx: number) => string;
+  /** For enquiries without a lead. Default "ENQ-{seq:5}". */
   numberPattern?: string;
   yearStartMonth?: number;
 }
+
+export const enquiryNumberFromLead = (leadNo: string, idx: number) => `${/(^|-)L-/.test(leadNo) ? leadNo.replace(/(^|-)L-/, "$1E-") : leadNo}-${idx}`;
 
 export type Enquiries = ReturnType<typeof createEnquiries>;
 
 export function createEnquiries(options: EnquiriesOptions) {
   const db = toDb(options.db);
-  const types = options.types ?? DEFAULT_TYPES;
-  const pattern = options.numberPattern ?? "ENQ-{seq:5}";
+  const numberFromLead = options.numberFromLead ?? enquiryNumberFromLead;
 
-  const typeOf = (key: string) => {
-    const t = types.find((x) => x.key === key);
-    if (!t) throw invalid(`Choose one of: ${types.map((x) => x.label).join(", ")}.`, "type");
-    return t;
-  };
-
-  async function lock(q: Queryable, ctx: Ctx, id: string) {
-    const e = await enquiries.one(q, { workspaceId: ctx.workspaceId, id }, { lock: true });
+  async function load(q: Queryable, ctx: Ctx, id: string, lock = false) {
+    const e = await enquiries.one(q, { workspaceId: ctx.workspaceId, id }, { lock });
     if (!e) throw notFound("Enquiry");
     return e;
   }
 
-  const addComment = (q: Queryable, ctx: Ctx, enquiryId: string, comment: string) =>
-    comments.insert(q, { enquiryId, comment, actor: ctx.actor ?? null });
+  const leadPort = () => {
+    if (!options.leads) throw invalid("Leads are not set up.", "leadId");
+    return options.leads;
+  };
 
-  function validate(d: z.output<typeof zEnquiryInput>) {
-    const t = typeOf(d.type);
-    if (t.requiresItems && !d.items.length) throw invalid(`Add at least one item to a ${t.label} enquiry.`, "items");
-    if (t.requiresReference && !d.referenceId) throw invalid(`Choose the record this ${t.label} enquiry is about.`, "referenceId");
-    if (t.requiresIssue && !d.issue) throw invalid("Describe the issue.", "issue");
-    if (d.periodFrom && d.periodTo && d.periodTo < d.periodFrom) throw invalid("The period ends before it starts.", "periodTo");
-    return t;
+  /** The client's name and customer, from the customer record or the lead. */
+  async function client(q: Queryable, ctx: Ctx, d: { leadId: string | null; customerId: string | null }) {
+    if (!d.leadId && !d.customerId) throw invalid("Choose the lead or the customer this enquiry is for.", "leadId");
+    const lead = d.leadId ? await leadPort().get(q, ctx, d.leadId) : null;
+    if (d.leadId && !lead) throw notFound("Lead");
+    const customerId = d.customerId ?? lead?.customerId ?? null;
+    let name = lead?.name ?? null;
+    if (customerId && options.customers) {
+      const c = await options.customers.get(q, ctx.workspaceId, customerId);
+      if (!c) throw notFound("Customer");
+      name = c.name;
+    }
+    if (!name) throw invalid("Set up the customers module to make enquiries without a lead.", "customerId");
+    return { lead, customerId, clientName: name };
   }
 
-  async function header(q: Queryable, ctx: Ctx, d: z.output<typeof zEnquiryInput>, t: EnquiryType) {
-    const customer = await options.customers.get(q, ctx.workspaceId, d.customerId);
-    if (!customer) throw notFound("Customer");
-    return {
-      type: d.type,
-      customerId: customer.id,
-      customerName: customer.name,
-      siteId: d.siteId,
-      leadId: d.leadId,
-      contactPerson: d.contactPerson,
-      contactMobile: d.contactMobile,
-      contactEmail: d.contactEmail,
-      source: d.source,
-      subject: d.subject,
-      specification: d.specification,
-      requiredBy: d.requiredBy,
-      issue: t.requiresIssue ? d.issue : null,
-      referenceType: d.referenceId ? d.referenceType : null,
-      referenceId: d.referenceId,
-      referenceNo: d.referenceId ? d.referenceNo : null,
-      periodFrom: t.hasPeriod ? d.periodFrom : null,
-      periodTo: t.hasPeriod ? d.periodTo : null,
-      temperature: d.temperature,
-      updatedAt: new Date().toISOString(),
-      updatedBy: ctx.actor ?? null,
-    };
+  async function setStatus(q: Queryable, ctx: Ctx, e: Enquiry, values: Partial<Enquiry>, action: string, details: Record<string, unknown> = {}) {
+    const [updated] = await enquiries.update(q, { id: e.id }, { ...values, updatedAt: new Date().toISOString() });
+    await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: e.id, ref: e.enquiryNo, action, details: { from: e.status, to: updated!.status, ...details } });
+    return updated!;
   }
 
-  const saveItems = (q: Queryable, enquiryId: string, list: z.output<typeof zEnquiryItem>[]) =>
-    items.insertMany(q, list.map((it, i) => ({ ...it, enquiryId, lineNo: i + 1 })));
-
-  async function get(ctx: Ctx, id: string) {
-    const e = await enquiries.one(db, { workspaceId: ctx.workspaceId, id });
-    if (!e) throw notFound("Enquiry");
-    return {
-      ...e,
-      items: await items.find(db, { enquiryId: id }, { orderBy: "line_no" }),
-      comments: await comments.find(db, { enquiryId: id }, { orderBy: "at" }),
-    };
+  /** Lost or cancelled: open revisions are rejected, and the lead is lost once nothing else is alive. */
+  async function close(q: Queryable, ctx: Ctx, e: Enquiry, to: "lost" | "cancelled", reason: string, remarks: string | null) {
+    const updated = await setStatus(q, ctx, e, { status: to, lostReason: reason, lostRemarks: remarks, lostOn: today(ctx) }, to === "lost" ? "lost" : "cancel", { reason, remarks });
+    await options.quotations?.closed(q, ctx, e.id);
+    if (e.leadId) {
+      const { rows } = await q.query("select 1 from eq_enquiries where workspace_id = $1 and lead_id = $2 and status = any($3) limit 1", [ctx.workspaceId, e.leadId, ALIVE]);
+      if (!rows.length) await leadPort().lost(q, ctx, e.leadId, reason);
+    }
+    return updated;
   }
+
+  const zReason = z.object({ reason: zText(200).min(1, "Give a reason."), remarks: zOptText(2000) });
 
   return {
-    types: () => types,
-    get,
+    async get(ctx: Ctx, id: string) {
+      const e = await load(db, ctx, id);
+      const siblings = e.leadId
+        ? await enquiries.find(db, { workspaceId: ctx.workspaceId, leadId: e.leadId }, { orderBy: "idx" }).then((all) => all.filter((x) => x.id !== id).map((x) => ({ id: x.id, enquiryNo: x.enquiryNo, type: x.type, status: x.status })))
+        : [];
+      return { ...e, siblings };
+    },
 
-    async list(ctx: Ctx, query: z.input<typeof zListQuery> & { status?: EnquiryStatus; type?: string; temperature?: Temperature; customerId?: string } = {}) {
+    async list(
+      ctx: Ctx,
+      query: z.input<typeof zListQuery> & { status?: EnquiryStatus; type?: string; leadId?: string; customerId?: string; seriousness?: Seriousness; from?: string; to?: string } = {},
+    ) {
       const { search, limit, offset } = zListQuery.parse(query);
       const { rows } = await db.query(
         `select ${enquiries.cols("e")} from eq_enquiries e
          where e.workspace_id = $1 and ($2::text is null or e.status = $2) and ($3::text is null or e.type = $3)
-           and ($4::text is null or e.temperature = $4) and ($5::text is null or e.customer_id = $5)
-           and ($6::text is null or e.enquiry_no ilike '%' || $6 || '%' or e.customer_name ilike '%' || $6 || '%' or e.subject ilike '%' || $6 || '%')
-         order by e.enquiry_date desc, e.enquiry_no desc limit $7 offset $8`,
-        [ctx.workspaceId, query.status ?? null, query.type ?? null, query.temperature ?? null, query.customerId ?? null, search || null, limit, offset],
+           and ($4::text is null or e.lead_id = $4) and ($5::text is null or e.customer_id = $5) and ($6::text is null or e.seriousness = $6)
+           and ($7::date is null or e.event_date >= $7) and ($8::date is null or e.event_date <= $8)
+           and ($9::text is null or e.enquiry_no ilike '%' || $9 || '%' or e.client_name ilike '%' || $9 || '%' or e.venue ilike '%' || $9 || '%')
+         order by e.created_at desc limit $10 offset $11`,
+        [ctx.workspaceId, query.status ?? null, query.type ?? null, query.leadId ?? null, query.customerId ?? null, query.seriousness ?? null, query.from ?? null, query.to ?? null, search || null, limit, offset],
       );
       return rows.map(enquiries.map);
     },
 
     async create(ctx: Ctx, input: EnquiryInput) {
       const d = zEnquiryInput.parse(input);
-      const t = validate(d);
       return db.tx(async (q) => {
-        const enquiryDate = d.enquiryDate ?? today(ctx);
-        const enquiryNo = await nextNumber(q, ctx, "enquiries.enquiry", pattern, enquiryDate, options);
-        const e = await enquiries.insert(q, {
-          ...(await header(q, ctx, d, t)),
-          enquiryNo,
-          enquiryDate,
-          workspaceId: ctx.workspaceId,
-          createdBy: ctx.actor ?? null,
-        });
-        await saveItems(q, e.id, d.items);
-        if (d.comment) await addComment(q, ctx, e.id, d.comment);
-        await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: e.id, ref: enquiryNo, action: "create", details: { type: d.type, items: d.items.length } });
+        const { lead, customerId, clientName } = await client(q, ctx, d);
+        let enquiryNo: string;
+        let idx: number | null = null;
+        if (lead) {
+          // Lock the lead so two enquiries made at once get different suffixes.
+          await leadPort().get(q, ctx, lead.id, true);
+          const { rows } = await q.query("select coalesce(max(idx), 0) + 1 as next from eq_enquiries where workspace_id = $1 and lead_id = $2", [ctx.workspaceId, lead.id]);
+          idx = Number(rows[0].next);
+          enquiryNo = numberFromLead(lead.leadNo, idx);
+        } else {
+          enquiryNo = await nextNumber(q, ctx, "enquiries.enquiry", options.numberPattern ?? "ENQ-{seq:5}", today(ctx), options);
+        }
+        const e = await enquiries.insert(q, { ...d, workspaceId: ctx.workspaceId, enquiryNo, idx, customerId, clientName, status: "ongoing", createdBy: ctx.actor ?? null });
+        if (lead) await leadPort().qualified(q, ctx, lead.id);
+        await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: e.id, ref: enquiryNo, action: "create", details: { type: e.type, client: clientName, eventDate: e.eventDate } });
         return e;
       });
     },
 
-    /** Open and quoted enquiries can be edited; the items are replaced. */
+    /** Details can change while the enquiry is open. The lead, and so the number, never changes. */
     async update(ctx: Ctx, id: string, input: EnquiryInput) {
       const d = zEnquiryInput.parse(input);
-      const t = validate(d);
       return db.tx(async (q) => {
-        const before = await lock(q, ctx, id);
-        if (!["open", "quoted"].includes(before.status)) throw conflict("Only open enquiries can be edited.");
-        const [e] = await enquiries.update(q, { id }, { ...(await header(q, ctx, d, t)), enquiryDate: d.enquiryDate ?? before.enquiryDate });
-        await items.remove(q, { enquiryId: id });
-        await saveItems(q, id, d.items);
-        await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: id, ref: before.enquiryNo, action: "update", details: { items: d.items.length } });
-        return e!;
-      });
-    },
-
-    async comment(ctx: Ctx, id: string, text: string) {
-      const comment = z.string().trim().min(1, "Write a comment first.").max(4000, "Keep the comment to 4000 characters.").parse(text);
-      return db.tx(async (q) => {
-        await lock(q, ctx, id);
-        return addComment(q, ctx, id, comment);
-      });
-    },
-
-    async setTemperature(ctx: Ctx, id: string, temperature: Temperature) {
-      if (!TEMPERATURES.includes(temperature)) throw invalid("Choose cold, warm or hot.");
-      return db.tx(async (q) => {
-        const e = await lock(q, ctx, id);
-        if (e.temperature === temperature) return e;
-        const [updated] = await enquiries.update(q, { id }, { temperature, updatedAt: new Date().toISOString(), updatedBy: ctx.actor ?? null });
-        await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: id, ref: e.enquiryNo, action: "update", details: { temperature: { from: e.temperature, to: temperature } } });
+        const e = await load(q, ctx, id, true);
+        assertStatus(e.status, OPEN, `${e.enquiryNo} is ${e.status.replace("_", " ")}: re-open it to make changes.`);
+        if (d.leadId && d.leadId !== e.leadId) throw invalid("An enquiry can't move to another lead. Make a new enquiry there instead.", "leadId");
+        const { customerId, clientName } = await client(q, ctx, { leadId: e.leadId, customerId: d.customerId });
+        const [updated] = await enquiries.update(q, { id }, { ...d, leadId: e.leadId, customerId, clientName, updatedAt: new Date().toISOString() });
+        await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: id, ref: e.enquiryNo, action: "update", details: { seriousness: updated!.seriousness, eventDate: updated!.eventDate } });
         return updated!;
       });
     },
 
-    /** Lost or closed (with a reason), or re-opened. An enquiry that became an order can't change. */
-    async setStatus(ctx: Ctx, id: string, to: "lost" | "closed" | "open", reason?: string | null) {
+    async hold(ctx: Ctx, id: string) {
       return db.tx(async (q) => {
-        const e = await lock(q, ctx, id);
-        if (e.status === "converted") throw conflict("An order has already been made from this enquiry.");
-        if (to === "open" && !["lost", "closed"].includes(e.status)) throw conflict("Only lost or closed enquiries can be re-opened.");
-        if (to !== "open" && !reason?.trim()) throw invalid("Give a reason.", "reason");
-        const [updated] = await enquiries.update(q, { id }, { status: to, closeReason: to === "open" ? null : reason!.trim(), updatedAt: new Date().toISOString(), updatedBy: ctx.actor ?? null });
-        await addComment(q, ctx, id, to === "open" ? "Re-opened." : `Marked ${to}: ${reason!.trim()}`);
-        await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: id, ref: e.enquiryNo, action: "status", details: { from: e.status, to, reason } });
-        return updated!;
+        const e = await load(q, ctx, id, true);
+        assertStatus(e.status, ["ongoing", "quoted"], `${e.enquiryNo} is ${e.status.replace("_", " ")}.`);
+        return setStatus(q, ctx, e, { status: "on_hold" }, "hold");
       });
     },
 
+    /** "Enquiry lost": the reason (e.g. Budget, Date clash, Went with another vendor) and remarks are kept. */
+    async markLost(ctx: Ctx, id: string, input: { reason: string; remarks?: string | null }) {
+      const d = zReason.parse(input);
+      return db.tx(async (q) => {
+        const e = await load(q, ctx, id, true);
+        if (e.status === "converted") throw conflict(`${e.enquiryNo} is already an order: cancel the order instead.`);
+        if (e.status === "lost") return e;
+        return close(q, ctx, e, "lost", d.reason, d.remarks);
+      });
+    },
+
+    /** The client called it off (the event was cancelled), as opposed to choosing someone else. */
+    async cancel(ctx: Ctx, id: string, input: { reason: string; remarks?: string | null }) {
+      const d = zReason.parse(input);
+      return db.tx(async (q) => {
+        const e = await load(q, ctx, id, true);
+        assertStatus(e.status, OPEN, `${e.enquiryNo} is ${e.status.replace("_", " ")}: it can't be cancelled.`);
+        return close(q, ctx, e, "cancelled", d.reason, d.remarks);
+      });
+    },
+
+    /** Lost, cancelled or on-hold enquiries go back to ongoing, and a lost lead to qualified. */
+    async reopen(ctx: Ctx, id: string) {
+      return db.tx(async (q) => {
+        const e = await load(q, ctx, id, true);
+        assertStatus(e.status, ["lost", "cancelled", "on_hold"], `${e.enquiryNo} is ${e.status.replace("_", " ")}: only lost, cancelled or on-hold enquiries can be re-opened.`);
+        const updated = await setStatus(q, ctx, e, { status: "ongoing", lostReason: null, lostRemarks: null, lostOn: null }, "reopen");
+        if (e.leadId) await leadPort().reopened(q, ctx, e.leadId);
+        return updated;
+      });
+    },
+
+    /** Enquiries by type with how many were converted and lost (purplerings' "Data" sheet), and by seriousness. */
+    async summary(ctx: Ctx, range: { from?: string; to?: string } = {}) {
+      const { rows } = await db.query(
+        `select type, status, seriousness, count(*)::int as n from eq_enquiries
+         where workspace_id = $1 and ($2::date is null or created_at::date >= $2) and ($3::date is null or created_at::date <= $3)
+         group by type, status, seriousness`,
+        [ctx.workspaceId, range.from ?? null, range.to ?? null],
+      );
+      const byType = new Map<string, { type: string; total: number; open: number; converted: number; lost: number; cancelled: number }>();
+      const bySeriousness = Object.fromEntries(SERIOUSNESS.map((s) => [s, 0])) as Record<Seriousness, number>;
+      for (const r of rows) {
+        const t = byType.get(r.type) ?? { type: r.type, total: 0, open: 0, converted: 0, lost: 0, cancelled: 0 };
+        t.total += r.n;
+        if (OPEN.includes(r.status)) {
+          t.open += r.n;
+          bySeriousness[r.seriousness as Seriousness] += r.n;
+        } else t[r.status as "converted" | "lost" | "cancelled"] += r.n;
+        byType.set(r.type, t);
+      }
+      const types = [...byType.values()]
+        .map((t) => ({ ...t, lostPct: t.total ? round2(((t.lost + t.cancelled) / t.total) * 100) : 0, conversionPct: t.total ? round2((t.converted / t.total) * 100) : 0 }))
+        .sort((a, b) => b.total - a.total);
+      return { byType: types, openBySeriousness: bySeriousness, total: types.reduce((n, t) => n + t.total, 0) };
+    },
+
+    /** For the quotations module. */
     link(): EnquiryLink {
       return {
-        async quote(q, ctx, enquiryId, customerId) {
-          const e = await lock(q, ctx, enquiryId);
-          if (typeOf(e.type).quotable === false) throw conflict(`${typeOf(e.type).label} enquiries become orders directly, not quotations.`);
-          if (!["open", "quoted"].includes(e.status)) throw conflict("This enquiry is closed.");
-          if (e.customerId !== customerId) throw invalid("The quotation's customer must be the enquiry's customer.", "customerId");
-          if (e.status === "open") await enquiries.update(q, { id: enquiryId }, { status: "quoted", updatedAt: new Date().toISOString() });
-          return { enquiryNo: e.enquiryNo };
+        async forQuote(q, ctx, id, lock = false) {
+          const e = await load(q, ctx, id, lock);
+          return { id: e.id, enquiryNo: e.enquiryNo, status: e.status, customerId: e.customerId, clientName: e.clientName, leadId: e.leadId, aspects: e.aspects };
         },
-        async forOrder(q, ctx, enquiryId) {
-          const e = await lock(q, ctx, enquiryId);
-          if (e.orderId) throw conflict("An order has already been made from this enquiry.");
-          if (!["open", "quoted"].includes(e.status)) throw conflict("This enquiry is closed.");
-          return { enquiry: e, items: await items.find(q, { enquiryId }, { orderBy: "line_no" }) };
+        async quoted(q, ctx, id) {
+          const e = await load(q, ctx, id, true);
+          if (e.status === "ongoing" || e.status === "on_hold") await setStatus(q, ctx, e, { status: "quoted" }, "quoted");
         },
-        async converted(q, ctx, enquiryId, orderId) {
-          const e = await lock(q, ctx, enquiryId);
-          await enquiries.update(q, { id: enquiryId }, { status: "converted", orderId, updatedAt: new Date().toISOString() });
-          await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: enquiryId, ref: e.enquiryNo, action: "status", details: { from: e.status, to: "converted", orderId } });
-        },
-        async lost(q, ctx, enquiryId, reason) {
-          const e = await lock(q, ctx, enquiryId);
+        async converted(q, ctx, id) {
+          const e = await load(q, ctx, id, true);
           if (e.status === "converted") return;
-          await enquiries.update(q, { id: enquiryId }, { status: "lost", closeReason: reason, updatedAt: new Date().toISOString() });
-          await audit(q, ctx, { module: "enquiries", entity: "enquiry", entityId: enquiryId, ref: e.enquiryNo, action: "status", details: { from: e.status, to: "lost", reason } });
-        },
-        async comment(q, ctx, enquiryId, text) {
-          await addComment(q, ctx, enquiryId, text);
+          assertStatus(e.status, OPEN, `${e.enquiryNo} is ${e.status.replace("_", " ")}.`);
+          await setStatus(q, ctx, e, { status: "converted" }, "converted");
+          if (e.leadId) await leadPort().won(q, ctx, e.leadId);
         },
       };
     },
@@ -484,27 +466,26 @@ export function enquiryRoutes(service: Enquiries): RouteGroup {
   const listQuery = zListQuery.extend({
     status: z.enum(ENQUIRY_STATUSES).optional(),
     type: z.string().optional(),
-    temperature: z.enum(TEMPERATURES).optional(),
+    leadId: z.string().optional(),
     customerId: z.string().optional(),
+    seriousness: z.enum(SERIOUSNESS).optional(),
+    from: zDate.optional(),
+    to: zDate.optional(),
   });
+  const reason = z.object({ reason: z.string(), remarks: z.string().nullish() });
   return {
     prefix: "enquiries",
     routes: [
       route.get("", "enquiries.view", (ctx, { query }) => service.list(ctx, listQuery.parse(query))),
       route.post("", "enquiries.manage", (ctx, { body }) => service.create(ctx, body as EnquiryInput)),
-      route.get("types", "enquiries.view", () => service.types()),
+      route.get("summary", "enquiries.view", (ctx, { query }) => service.summary(ctx, z.object({ from: zDate.optional(), to: zDate.optional() }).parse(query))),
       route.get(":id", "enquiries.view", (ctx, { params }) => service.get(ctx, params.id!)),
       route.put(":id", "enquiries.manage", (ctx, { params, body }) => service.update(ctx, params.id!, body as EnquiryInput)),
-      route.post(":id/comments", "enquiries.manage", (ctx, { params, body }) =>
-        service.comment(ctx, params.id!, z.object({ comment: z.string() }).parse(body).comment),
-      ),
-      route.post(":id/temperature", "enquiries.manage", (ctx, { params, body }) =>
-        service.setTemperature(ctx, params.id!, z.object({ temperature: z.enum(TEMPERATURES) }).parse(body).temperature),
-      ),
-      route.post(":id/status", "enquiries.manage", (ctx, { params, body }) => {
-        const d = z.object({ status: z.enum(["lost", "closed", "open"]), reason: z.string().max(1000).nullish() }).parse(body);
-        return service.setStatus(ctx, params.id!, d.status, d.reason);
-      }),
+      route.post(":id/hold", "enquiries.manage", (ctx, { params }) => service.hold(ctx, params.id!)),
+      route.post(":id/lost", "enquiries.manage", (ctx, { params, body }) => service.markLost(ctx, params.id!, reason.parse(body))),
+      route.post(":id/cancel", "enquiries.manage", (ctx, { params, body }) => service.cancel(ctx, params.id!, reason.parse(body))),
+      route.post(":id/reopen", "enquiries.reopen", (ctx, { params }) => service.reopen(ctx, params.id!)),
     ],
   };
 }
+

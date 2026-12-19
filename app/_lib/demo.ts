@@ -25,21 +25,30 @@ export function runDemo(): Promise<DemoResult> {
     const ctx = demoCtx;
 
     const customer = await s.customers.create(ctx, { name: "Meera Interiors", state: "Tamil Nadu", mobile: null, billingAddress: "12 Anna Salai, Chennai" });
+    const lead = await s.leads.create(ctx, { name: "Meera Interiors", source: "Instagram", customerId: customer.id });
     const enquiry = await s.enquiries.create(ctx, {
-      type: "new_order",
-      customerId: customer.id,
-      subject: "Bedroom wardrobes",
-      items: [{ name: "Sliding wardrobe, 7 ft", quantity: 2 }],
+      leadId: lead.id,
+      type: "Bedroom",
+      aspects: ["Wardrobes"],
+      scope: "Two sliding wardrobes",
+      budget: 55000,
+      seriousness: "S75",
     });
-    const quote = await s.quotations.create(ctx, {
-      enquiryId: enquiry.id,
-      customerId: customer.id,
-      subject: "Bedroom wardrobes",
-      lines: [{ name: "Sliding wardrobe, 7 ft", quantity: 2, unitPrice: 25000, costPrice: 16000, taxRate: 18 }],
+    // Rev 0 goes out at list price; the client pushes back and Rev 1 comes off ₹5,000.
+    const quote = await s.quotations.create(ctx, { enquiryId: enquiry.id });
+    const rev0 = (await s.quotations.get(ctx, quote.id)).draft!;
+    const sent0 = await s.quotations.saveRevision(ctx, rev0.id, {
+      items: [{ aspect: "Wardrobes", element: "Sliding wardrobe", size: "7 ft", qty: 2, rate: 25000, cost: 16000 }],
     });
-    await s.quotations.markSent(ctx, quote.id);
-    await s.quotations.confirm(ctx, quote.id);
-    const order = await s.orders.createFromQuotation(ctx, quote.id);
+    await s.quotations.send(ctx, rev0.id);
+    const rev1 = await s.quotations.revise(ctx, quote.id, "Client asked for a better price");
+    const sent1 = await s.quotations.saveRevision(ctx, rev1.id, {
+      items: rev1.items,
+      discountType: "amount",
+      discountValue: 5000,
+    });
+    await s.quotations.send(ctx, rev1.id);
+    const order = await s.orders.createFromQuotation(ctx, quote.id, { revisionId: rev1.id });
     const receipt = await s.payments.record(ctx, { direction: "in", against: { type: "sales-order", id: order.id }, amount: 20000, mode: "upi", reference: `UPI-${Date.now() % 1_000_000}` });
     const invoice = await s.invoicing.issue(ctx, { sourceType: "sales-order", sourceId: order.id });
 
@@ -54,9 +63,11 @@ export function runDemo(): Promise<DemoResult> {
 
     return {
       sell: [
-        { kind: "Enquiry", no: enquiry.enquiryNo, detail: "2 wardrobes for Meera Interiors" },
-        { kind: "Quotation", no: quote.quoteNo, detail: `${inr(quote.grandTotal)}, sent and confirmed` },
-        { kind: "Sales order", no: order.orderNo, detail: "Made from the quotation" },
+        { kind: "Lead", no: lead.leadNo, detail: "Meera Interiors, from Instagram" },
+        { kind: "Enquiry", no: enquiry.enquiryNo, detail: "2 wardrobes, numbered from the lead" },
+        { kind: "Quotation", no: `Rev ${sent0.revNo}`, detail: `${inr(sent0.total)} sent` },
+        { kind: "Revision", no: `Rev ${sent1.revNo}`, detail: `${inr(sent1.total)} after ${inr(sent1.discountAmount)} off, accepted` },
+        { kind: "Sales order", no: order.orderNo, detail: `Made from ${sent1.label}` },
         { kind: "Receipt", no: receipt.paymentNo, detail: `${inr(receipt.amount)} advance by UPI` },
         { kind: "Invoice", no: invoice.invoiceNo, detail: `CGST ${inr(invoice.cgstTotal)} + SGST ${inr(invoice.sgstTotal)}, ${inr(invoice.balanceDue)} still due` },
       ],

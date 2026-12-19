@@ -289,6 +289,8 @@ export type OrderInput = z.input<typeof zOrderInput>;
 
 /** Changes allowed when saving an order from a quotation (quantities and prices may be adjusted). */
 export const zFromQuotation = z.object({
+  /** The revision to convert. Default: the latest sent one, else the draft. */
+  revisionId: zOptRef,
   orderDate: zDate.optional(),
   expectedDate: zOptDate,
   notes: zOptText(4000),
@@ -303,29 +305,35 @@ export const zFromQuotation = z.object({
 
 /** What sales orders need from quotations (implemented by quotations.orderSource()). */
 export interface QuotationPort {
+  /** Accepts the revision (or the quotation's current one) and returns its lines. */
   take(
     q: Queryable,
     ctx: Ctx,
     quotationId: string,
+    revisionId?: string | null,
   ): Promise<{
-    quotation: { id: string; customerId: string; siteId: string | null; enquiryId: string | null; notes: string | null; customerPoNo: string | null; customerPoDate: string | null; quoteNo: string; revision: number };
+    quotation: {
+      id: string;
+      customerId: string;
+      enquiryId: string | null;
+      notes: string | null;
+      quoteNo: string;
+      revision: number;
+      siteId?: string | null;
+      customerPoNo?: string | null;
+      customerPoDate?: string | null;
+    };
     lines: DocLine[];
   }>;
   ordered(q: Queryable, ctx: Ctx, quotationId: string, orderId: string): Promise<void>;
 }
 
-/** What service orders need from enquiries (implemented by enquiries.link()). */
-export interface EnquiryPort {
-  forOrder(
-    q: Queryable,
-    ctx: Ctx,
-    enquiryId: string,
-  ): Promise<{
-    enquiry: { id: string; enquiryNo: string; type: string; customerId: string; siteId: string | null; referenceId: string | null; issue: string | null; requiredBy: string | null };
-    items: { itemId: string | null; name: string; specification: string | null; quantity: number; uom: string }[];
-  }>;
-  converted(q: Queryable, ctx: Ctx, enquiryId: string, orderId: string): Promise<void>;
-}
+/** A service (or follow-up) order on an earlier order: free of charge unless prices are given. */
+export const zServiceOrderInput = z.object({
+  issue: zOptText(4000),
+  expectedDate: zOptDate,
+  lines: z.array(zLineInput).min(1).max(1000).optional(),
+});
 
 /* ------------------------------------------------------------------ */
 /* Service                                                             */
@@ -335,7 +343,6 @@ export interface SalesOrdersOptions {
   db: Pool | Db;
   customers: PartyDirectory;
   quotations?: QuotationPort;
-  enquiries?: EnquiryPort;
   company?: CompanyInfo;
   /** Payments recorded against orders (payments.paidLookup()), for payment status and to stop cancelling paid orders. */
   paid?: PaidLookup;
@@ -349,7 +356,7 @@ export interface SalesOrdersOptions {
   confirmOnPayment?: boolean;
   /** Only finished units (completedQty) can be invoiced. Default false. */
   invoiceOnlyCompleted?: boolean;
-  /** Tax rate on service-order lines made from an enquiry. Default 0. */
+  /** Tax rate on the default free service-order line. Default 0. */
   serviceTaxRate?: number;
   /** Runs inside the transaction whenever an order changes status (e.g. to start a manufacturing order). */
   onStatusChange?(q: Queryable, ctx: Ctx, order: Order, from: OrderStatus | null, to: OrderStatus): Promise<void>;
@@ -520,7 +527,7 @@ export function createSalesOrders(options: SalesOrdersOptions) {
       const d = zFromQuotation.parse(input);
       const port = options.quotations;
       return db.tx(async (q) => {
-        const { quotation, lines: quoted } = await port.take(q, ctx, quotationId);
+        const { quotation, lines: quoted } = await port.take(q, ctx, quotationId, d.revisionId);
         const c = await party(q, ctx, quotation.customerId);
         const o = await insertOrder(
           q,
@@ -531,11 +538,12 @@ export function createSalesOrders(options: SalesOrdersOptions) {
             expectedDate: d.expectedDate,
             notes: d.notes ?? quotation.notes,
             channel: d.channel ?? "offline",
-            siteId: quotation.siteId,
+            channelRef: quotation.quoteNo,
+            siteId: quotation.siteId ?? null,
             enquiryId: quotation.enquiryId,
             quotationId: quotation.id,
-            customerPoNo: quotation.customerPoNo,
-            customerPoDate: quotation.customerPoDate,
+            customerPoNo: quotation.customerPoNo ?? null,
+            customerPoDate: quotation.customerPoDate ?? null,
             projectId: d.projectId,
             status: options.initialStatus ?? "confirmed",
           },
@@ -547,46 +555,41 @@ export function createSalesOrders(options: SalesOrdersOptions) {
     },
 
     /**
-     * A service order straight from a service enquiry about an earlier order. Its number is the earlier
-     * order's with "S" added (SO-00012S, then SO-00012S2…). Lines come from the enquiry at no charge;
-     * set prices on the order if the visit is chargeable.
+     * A service order on an earlier order (a complaint, a repair, a missed item). Its number is the
+     * earlier order's with "S" added (SO-00012S, then SO-00012S2…). Without lines it gets one free
+     * "Service visit" line; give lines with prices if the visit is chargeable.
      */
-    async createServiceOrder(ctx: Ctx, enquiryId: string) {
-      if (!options.enquiries) throw new Error("Pass the enquiries port (enquiries.link()) to createSalesOrders.");
-      const port = options.enquiries;
+    async createServiceOrder(ctx: Ctx, parentOrderId: string, input: z.input<typeof zServiceOrderInput> = {}) {
+      const d = zServiceOrderInput.parse(input);
       return db.tx(async (q) => {
-        const { enquiry, items } = await port.forOrder(q, ctx, enquiryId);
-        if (!enquiry.referenceId) throw invalid("Link the enquiry to the original order first.");
-        const parent = await orders.one(q, { workspaceId: ctx.workspaceId, id: enquiry.referenceId });
-        if (!parent) throw notFound("Original order");
-        if (parent.customerId !== enquiry.customerId) throw invalid("The original order belongs to a different customer.");
+        const parent = await lock(q, ctx, parentOrderId);
+        if (parent.status === "cancelled") throw conflict("The original order is cancelled.");
         const { rows } = await q.query("select order_no from so_orders where workspace_id = $1 and order_no like $2", [ctx.workspaceId, `${parent.orderNo}S%`]);
         const taken = new Set(rows.map((r) => r.order_no as string));
         let orderNo = `${parent.orderNo}S`;
         for (let n = 2; taken.has(orderNo); n++) orderNo = `${parent.orderNo}S${n}`;
-        const lineInput = (items.length ? items : [{ itemId: null, name: "Service visit", specification: enquiry.issue, quantity: 1, uom: "job" }]).map((it) =>
-          zLineInput.parse({ itemId: it.itemId, name: it.name, description: it.specification?.slice(0, 4000) ?? null, quantity: it.quantity, uom: it.uom, unitPrice: 0, taxRate: options.serviceTaxRate ?? 0 }),
-        );
-        const o = await insertOrder(
+        const lineInput = d.lines ?? [
+          zLineInput.parse({ name: "Service visit", description: d.issue, quantity: 1, uom: "job", unitPrice: 0, taxRate: options.serviceTaxRate ?? 0 }),
+        ];
+        return insertOrder(
           q,
           ctx,
           {
             ...(await snapshot(ctx, await party(q, ctx, parent.customerId))),
             type: "service",
             channel: "offline",
-            channelRef: enquiry.enquiryNo,
-            siteId: enquiry.siteId ?? parent.siteId,
-            expectedDate: enquiry.requiredBy,
-            enquiryId: enquiry.id,
+            channelRef: parent.orderNo,
+            siteId: parent.siteId,
+            expectedDate: d.expectedDate,
+            enquiryId: parent.enquiryId,
             parentOrderId: parent.id,
-            notes: enquiry.issue ? `Issue: ${enquiry.issue}` : null,
+            projectId: parent.projectId,
+            notes: d.issue ? `Issue: ${d.issue}` : null,
             status: "confirmed",
           },
           lineInput,
           orderNo,
         );
-        await port.converted(q, ctx, enquiryId, o.id);
-        return o;
       });
     },
 
@@ -733,7 +736,9 @@ export function salesOrderRoutes(service: SalesOrders): RouteGroup {
       route.post("from-quotation/:quotationId", "sales-orders.manage", (ctx, { params, body }) =>
         service.createFromQuotation(ctx, params.quotationId!, (body ?? {}) as z.input<typeof zFromQuotation>),
       ),
-      route.post("from-enquiry/:enquiryId", "sales-orders.manage", (ctx, { params }) => service.createServiceOrder(ctx, params.enquiryId!)),
+      route.post(":id/service-orders", "sales-orders.manage", (ctx, { params, body }) =>
+        service.createServiceOrder(ctx, params.id!, (body ?? {}) as z.input<typeof zServiceOrderInput>),
+      ),
       route.get(":id", "sales-orders.view", (ctx, { params }) => service.get(ctx, params.id!)),
       route.put(":id", "sales-orders.manage", (ctx, { params, body }) => service.update(ctx, params.id!, body as OrderInput)),
       route.post(":id/status", "sales-orders.status", (ctx, { params, body }) => {

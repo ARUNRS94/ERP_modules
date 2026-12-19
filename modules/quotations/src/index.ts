@@ -1,33 +1,28 @@
 import { z } from "zod";
 import {
-  assertTransition,
+  assertStatus,
   audit,
-  buildLines,
   can,
   conflict,
-  DOC_LINE_COLUMNS,
-  DOC_LINE_SQL,
   defineTable,
   inTransaction,
   invalid,
-  isInterState,
-  lineToInput,
   nextNumber,
   notFound,
+  priceLine,
   round2,
   route,
+  sum,
   today,
   toDb,
   zDate,
-  zLineInput,
   zListQuery,
   zMoney,
   zOptDate,
   zOptRef,
   zOptText,
-  zRef,
+  zPercent,
   zText,
-  type CompanyInfo,
   type Ctx,
   type Db,
   type DocLine,
@@ -35,161 +30,133 @@ import {
   type PartyDirectory,
   type Pool,
   type Queryable,
+  type RequestContext,
   type RouteGroup,
-  type StatusMachine,
 } from "@erp/core";
 
-/* ------------------------------------------------------------------ */
-/* Records                                                             */
-/* ------------------------------------------------------------------ */
+/*
+ * Quotations, as purplerings runs them: one quotation per enquiry (same number), made of revisions.
+ * Rev 0 is the first; a sent revision is locked, and any change makes Rev 1, Rev 2… copied from the
+ * latest with a reason. Items are grouped by aspect (Decor, Flowers, Stage…) and carry an internal
+ * cost for margin. Discount and GST apply to the whole revision. Converting accepts one revision.
+ */
 
-export const QUOTE_STATUSES = ["draft", "sent", "confirmed", "order_confirmed", "ordered", "revised", "lost", "cancelled"] as const;
-export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
-
-export const QUOTE_STATUS_LABELS: Record<QuoteStatus, string> = {
-  draft: "Draft",
-  sent: "Sent",
-  confirmed: "Confirmed",
-  order_confirmed: "Order Confirmed",
-  ordered: "Order Saved",
-  revised: "Revised (superseded)",
-  lost: "Lost",
-  cancelled: "Cancelled",
-};
-
-/** "revised" is set only by revise(), and "ordered" only when a sales order is saved. */
-export const QUOTE_FLOW: StatusMachine<QuoteStatus> = {
-  draft: ["sent", "lost", "cancelled"],
-  sent: ["confirmed", "order_confirmed", "lost", "revised"],
-  confirmed: ["order_confirmed", "lost", "revised"],
-  order_confirmed: ["ordered"],
-  ordered: [],
-  revised: [],
-  lost: [],
-  cancelled: [],
-};
-
-/** Statuses a sales order can be made from. */
-export const QUOTE_ORDERABLE: QuoteStatus[] = ["confirmed", "order_confirmed"];
+export const REVISION_STATUSES = ["draft", "sent", "accepted", "rejected", "superseded"] as const;
+export type RevisionStatus = (typeof REVISION_STATUSES)[number];
 
 export interface Quotation {
   id: string;
   workspaceId: string;
-  /** Shared by every revision, e.g. QT-00012 (revision 1 shows as QT-00012-R1). */
+  /** The enquiry's number (PR-E-500-1), or its own number when there is no enquiry. */
   quoteNo: string;
-  revision: number;
-  revisedFromId: string | null;
-  revisionReason: string | null;
   enquiryId: string | null;
-  customerId: string;
-  customerName: string;
-  customerTaxId: string | null;
-  customerState: string | null;
-  customerEmail: string | null;
-  customerAddress: string | null;
-  siteId: string | null;
-  quoteDate: string;
-  validUntil: string | null;
-  kindAttn: string | null;
-  subject: string | null;
-  status: QuoteStatus;
-  isInterState: boolean;
-  currency: string | null;
-  subtotal: number;
-  discountTotal: number;
-  taxableTotal: number;
-  taxTotal: number;
-  grandTotal: number;
-  /** Internal cost of the lines (never printed), for margin. */
-  costTotal: number;
-  paymentTerms: string | null;
-  deliveryTerms: string | null;
-  warranty: string | null;
-  terms: string | null;
-  notes: string | null;
-  /** How to print it, e.g. which columns to show: { showDiscount: false, showImages: true }. */
-  display: Record<string, unknown>;
-  sentAt: string | null;
-  confirmedAt: string | null;
-  closeReason: string | null;
-  customerPoNo: string | null;
-  customerPoDate: string | null;
-  attachmentName: string | null;
-  attachmentType: string | null;
-  poAttachedAt: string | null;
+  customerId: string | null;
+  clientName: string;
+  /** The order made from it. */
   orderId: string | null;
   createdAt: string;
   createdBy: string | null;
   updatedAt: string;
-  updatedBy: string | null;
 }
 
-export interface QuotationLine extends DocLine {
+export interface Revision {
   id: string;
   quotationId: string;
-  /** Internal cost per unit, for margin. */
-  costPrice: number;
-  /** A heading the line is printed under (an aspect, room or phase). */
-  section: string | null;
-  imageUrl: string | null;
+  revNo: number;
+  status: RevisionStatus;
+  quoteDate: string;
+  validUntil: string | null;
+  discountType: "amount" | "percent";
+  discountValue: number;
+  taxRate: number;
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  total: number;
+  costTotal: number;
+  /** Why this revision was made ("Initial quotation", "Client cut the flower budget"). */
+  changeSummary: string | null;
+  notes: string | null;
+  terms: string | null;
+  sentOn: string | null;
+  decidedOn: string | null;
+  createdAt: string;
+  createdBy: string | null;
+  updatedAt: string;
+}
+
+export interface QuoteItem {
+  id: string;
+  revisionId: string;
+  sortOrder: number;
+  /** The group it prints under: Decor, Flowers, Stage… */
+  aspect: string | null;
+  itemId: string | null;
+  element: string;
+  subItem: string | null;
+  details: string | null;
+  size: string | null;
+  unit: string;
+  qty: number;
+  rate: number;
+  /** Internal cost of one unit, for margin. Hidden from people without quotations.cost. */
+  cost: number;
+  amount: number;
 }
 
 const quotations = defineTable<Quotation>("qt_quotations", {
   id: "text",
   workspaceId: "text",
   quoteNo: "text",
-  revision: "int",
-  revisedFromId: "text",
-  revisionReason: "text",
   enquiryId: "text",
   customerId: "text",
-  customerName: "text",
-  customerTaxId: "text",
-  customerState: "text",
-  customerEmail: "text",
-  customerAddress: "text",
-  siteId: "text",
-  quoteDate: "date",
-  validUntil: "date",
-  kindAttn: "text",
-  subject: "text",
-  status: "text",
-  isInterState: "bool",
-  currency: "text",
-  subtotal: "num",
-  discountTotal: "num",
-  taxableTotal: "num",
-  taxTotal: "num",
-  grandTotal: "num",
-  costTotal: "num",
-  paymentTerms: "text",
-  deliveryTerms: "text",
-  warranty: "text",
-  terms: "text",
-  notes: "text",
-  display: "json",
-  sentAt: "time",
-  confirmedAt: "time",
-  closeReason: "text",
-  customerPoNo: "text",
-  customerPoDate: "date",
-  attachmentName: "text",
-  attachmentType: "text",
-  poAttachedAt: "time",
+  clientName: "text",
   orderId: "text",
   createdAt: "time",
   createdBy: "text",
   updatedAt: "time",
-  updatedBy: "text",
 });
 
-const lines = defineTable<QuotationLine>("qt_lines", {
+const revisions = defineTable<Revision>("qt_revisions", {
   id: "text",
   quotationId: "text",
-  ...DOC_LINE_COLUMNS,
-  costPrice: "num",
-  section: "text",
-  imageUrl: "text",
+  revNo: "int",
+  status: "text",
+  quoteDate: "date",
+  validUntil: "date",
+  discountType: "text",
+  discountValue: "num",
+  taxRate: "num",
+  subtotal: "num",
+  discountAmount: "num",
+  taxAmount: "num",
+  total: "num",
+  costTotal: "num",
+  changeSummary: "text",
+  notes: "text",
+  terms: "text",
+  sentOn: "date",
+  decidedOn: "date",
+  createdAt: "time",
+  createdBy: "text",
+  updatedAt: "time",
+});
+
+const items = defineTable<QuoteItem>("qt_items", {
+  id: "text",
+  revisionId: "text",
+  sortOrder: "int",
+  aspect: "text",
+  itemId: "text",
+  element: "text",
+  subItem: "text",
+  details: "text",
+  size: "text",
+  unit: "text",
+  qty: "num",
+  rate: "num",
+  cost: "num",
+  amount: "num",
 });
 
 export const manifest: ModuleManifest = {
@@ -197,8 +164,8 @@ export const manifest: ModuleManifest = {
   dependsOn: ["core"],
   permissions: {
     "quotations.view": "See quotations",
-    "quotations.manage": "Make, send, revise and confirm quotations",
-    "quotations.cost": "See internal cost and margin",
+    "quotations.manage": "Make, revise and send quotations",
+    "quotations.cost": "See internal costs and margins",
   },
   migrations: [
     {
@@ -208,511 +175,630 @@ create table qt_quotations (
   id uuid primary key default gen_random_uuid(),
   workspace_id text not null,
   quote_no text not null,
-  revision int not null default 0,
-  revised_from_id uuid references qt_quotations(id),
-  revision_reason text,
   enquiry_id text,
-  customer_id text not null,
-  customer_name text not null,
-  customer_tax_id text,
-  customer_state text,
-  customer_email text,
-  customer_address text,
-  site_id text,
-  quote_date date not null,
-  valid_until date,
-  kind_attn text,
-  subject text,
-  status text not null default 'draft'
-    check (status in ('draft', 'sent', 'confirmed', 'order_confirmed', 'ordered', 'revised', 'lost', 'cancelled')),
-  is_inter_state boolean not null default false,
-  currency text,
-  subtotal numeric(14,2) not null default 0,
-  discount_total numeric(14,2) not null default 0,
-  taxable_total numeric(14,2) not null default 0,
-  tax_total numeric(14,2) not null default 0,
-  grand_total numeric(14,2) not null default 0,
-  cost_total numeric(14,2) not null default 0,
-  payment_terms text,
-  delivery_terms text,
-  warranty text,
-  terms text,
-  notes text,
-  display jsonb not null default '{}'::jsonb,
-  sent_at timestamptz,
-  confirmed_at timestamptz,
-  close_reason text,
-  customer_po_no text,
-  customer_po_date date,
-  attachment_name text,
-  attachment_type text,
-  -- base64 content, kept in the database because serverless hosts have no disk
-  attachment text,
-  po_attached_at timestamptz,
+  customer_id text,
+  client_name text not null,
   order_id text,
   created_at timestamptz not null default now(),
   created_by text,
-  updated_at timestamptz not null default now(),
-  updated_by text,
-  unique (workspace_id, quote_no, revision)
+  updated_at timestamptz not null default now()
 );
-create index qt_quotations_enquiry_idx on qt_quotations (workspace_id, enquiry_id);
-create index qt_quotations_customer_idx on qt_quotations (workspace_id, customer_id);
+create unique index qt_quotations_no_uq on qt_quotations (workspace_id, quote_no);
+create unique index qt_quotations_enquiry_uq on qt_quotations (workspace_id, enquiry_id) where enquiry_id is not null;
 
-create table qt_lines (
+create table qt_revisions (
   id uuid primary key default gen_random_uuid(),
   quotation_id uuid not null references qt_quotations(id) on delete cascade,
-  ${DOC_LINE_SQL},
-  cost_price numeric(14,4) not null default 0,
-  section text,
-  image_url text
+  rev_no int not null,
+  status text not null default 'draft' check (status in ('draft', 'sent', 'accepted', 'rejected', 'superseded')),
+  quote_date date not null,
+  valid_until date,
+  discount_type text not null default 'amount' check (discount_type in ('amount', 'percent')),
+  discount_value numeric(14,2) not null default 0,
+  tax_rate numeric(5,2) not null default 18,
+  subtotal numeric(14,2) not null default 0,
+  discount_amount numeric(14,2) not null default 0,
+  tax_amount numeric(14,2) not null default 0,
+  total numeric(14,2) not null default 0,
+  cost_total numeric(14,2) not null default 0,
+  change_summary text,
+  notes text,
+  terms text,
+  sent_on date,
+  decided_on date,
+  created_at timestamptz not null default now(),
+  created_by text,
+  updated_at timestamptz not null default now(),
+  unique (quotation_id, rev_no)
 );
-create index qt_lines_quotation_idx on qt_lines (quotation_id);
+-- At most one draft revision per quotation.
+create unique index qt_revisions_one_draft on qt_revisions (quotation_id) where status = 'draft';
+
+create table qt_items (
+  id uuid primary key default gen_random_uuid(),
+  revision_id uuid not null references qt_revisions(id) on delete cascade,
+  sort_order int not null default 0,
+  aspect text,
+  item_id text,
+  element text not null,
+  sub_item text,
+  details text,
+  size text,
+  unit text not null default 'nos',
+  qty numeric(12,3) not null default 1 check (qty >= 0),
+  rate numeric(14,2) not null default 0 check (rate >= 0),
+  cost numeric(14,2) not null default 0 check (cost >= 0),
+  amount numeric(14,2) not null default 0
+);
+create index qt_items_revision_idx on qt_items (revision_id, sort_order);
 `,
     },
   ],
 };
 
-/* ------------------------------------------------------------------ */
-/* Input                                                               */
-/* ------------------------------------------------------------------ */
-
-export const zQuoteLine = zLineInput.extend({
-  costPrice: zMoney.min(0).default(0),
-  section: zOptText(120),
-  imageUrl: zOptText(2000),
+export const zItemInput = z.object({
+  aspect: zOptText(60),
+  itemId: zOptRef,
+  element: zText(200).min(1, "Enter the item."),
+  subItem: zOptText(200),
+  details: zOptText(2000),
+  size: zOptText(60),
+  unit: zText(16).min(1).default("nos"),
+  qty: z.number().min(0, "A quantity can't be negative.").max(1e9).default(1),
+  rate: zMoney.min(0, "A rate can't be negative.").default(0),
+  cost: zMoney.min(0, "A cost can't be negative.").default(0),
 });
-export const zQuotationInput = z.object({
-  enquiryId: zOptRef,
-  customerId: zRef,
-  siteId: zOptRef,
+export type ItemInput = z.input<typeof zItemInput>;
+
+export const zRevisionInput = z.object({
   quoteDate: zDate.optional(),
   validUntil: zOptDate,
-  kindAttn: zOptText(120),
-  subject: zOptText(250),
-  currency: z.string().regex(/^[A-Z]{3}$/, "Use a three-letter currency code.").nullish().transform((v) => v ?? null),
-  paymentTerms: zOptText(4000),
-  deliveryTerms: zOptText(4000),
-  warranty: zOptText(4000),
-  terms: zOptText(8000),
+  discountType: z.enum(["amount", "percent"]).default("amount"),
+  discountValue: zMoney.min(0, "A discount can't be negative.").default(0),
+  taxRate: zPercent.optional(),
+  changeSummary: zOptText(500),
   notes: zOptText(4000),
-  display: z.record(z.string().max(40), z.unknown()).default({}),
-  lines: z.array(zQuoteLine).min(1, "Add at least one line.").max(1000),
+  terms: zOptText(8000),
+  items: z.array(zItemInput).max(1000),
 });
-export type QuotationInput = z.input<typeof zQuotationInput>;
+export type RevisionInput = z.input<typeof zRevisionInput>;
 
-export const zCustomerPo = z.object({
-  poNo: zText(60).min(1, "Enter the customer's PO number."),
-  poDate: zDate.optional(),
-  file: z
-    .object({
-      name: zText(200).min(1),
-      type: zText(100).min(1),
-      /** File content as base64. */
-      base64: z.string().min(1),
-    })
-    .nullish(),
-});
-export type CustomerPoInput = z.input<typeof zCustomerPo>;
+export const zQuotationInput = z
+  .object({
+    enquiryId: zOptRef,
+    /** For a quotation without an enquiry. */
+    customerId: zOptRef,
+  })
+  .refine((d) => d.enquiryId || d.customerId, { message: "Choose the enquiry (or the customer) to quote.", path: ["enquiryId"] });
 
-/* ------------------------------------------------------------------ */
-/* Ports                                                               */
-/* ------------------------------------------------------------------ */
-
-/** The part of the enquiries module quotations need (implemented by enquiries.link()). */
+/** What quotations need from enquiries (enquiries.link() provides it). */
 export interface EnquiryPort {
-  quote(q: Queryable, ctx: Ctx, enquiryId: string, customerId: string): Promise<{ enquiryNo: string }>;
-  converted(q: Queryable, ctx: Ctx, enquiryId: string, orderId: string): Promise<void>;
-  lost(q: Queryable, ctx: Ctx, enquiryId: string, reason: string | null): Promise<void>;
-  comment(q: Queryable, ctx: Ctx, enquiryId: string, text: string): Promise<void>;
+  forQuote(
+    q: Queryable,
+    ctx: Ctx,
+    id: string,
+    lock?: boolean,
+  ): Promise<{ id: string; enquiryNo: string; status: string; customerId: string | null; clientName: string; leadId: string | null }>;
+  quoted(q: Queryable, ctx: Ctx, id: string): Promise<void>;
+  converted(q: Queryable, ctx: Ctx, id: string): Promise<void>;
 }
 
-/** What sales orders read from a quotation to make an order (implemented by quotations.orderSource()). */
+/** What sales orders get when converting (matches sales-orders' QuotationPort). */
 export interface QuotationSource {
-  take(q: Queryable, ctx: Ctx, quotationId: string): Promise<{ quotation: Quotation; lines: QuotationLine[] }>;
+  take(
+    q: Queryable,
+    ctx: Ctx,
+    quotationId: string,
+    revisionId?: string | null,
+  ): Promise<{ quotation: { id: string; customerId: string; enquiryId: string | null; notes: string | null; quoteNo: string; revision: number }; lines: DocLine[] }>;
   ordered(q: Queryable, ctx: Ctx, quotationId: string, orderId: string): Promise<void>;
 }
 
-/* ------------------------------------------------------------------ */
-/* Helpers                                                             */
-/* ------------------------------------------------------------------ */
-
-/** QT-00012 for revision 0, QT-00012-R1 after. */
-export const quoteLabel = (q: Pick<Quotation, "quoteNo" | "revision">) => (q.revision > 0 ? `${q.quoteNo}-R${q.revision}` : q.quoteNo);
-
-export interface LineChange {
-  key: string;
-  name: string;
-  change: "added" | "removed" | "changed";
-  before?: Pick<QuotationLine, "quantity" | "unitPrice" | "discountAmount" | "taxRate" | "lineTotal">;
-  after?: Pick<QuotationLine, "quantity" | "unitPrice" | "discountAmount" | "taxRate" | "lineTotal">;
-}
-
-/** Line-by-line differences between two versions, matched by item (or by name when there is no item). */
-export function diffLines(before: QuotationLine[], after: QuotationLine[]): LineChange[] {
-  const key = (l: QuotationLine) => `${l.itemId ?? l.name.toLowerCase()}|${JSON.stringify(l.attributes ?? {})}`;
-  const pick = (l: QuotationLine) => ({ quantity: l.quantity, unitPrice: l.unitPrice, discountAmount: l.discountAmount, taxRate: l.taxRate, lineTotal: l.lineTotal });
-  const old = new Map(before.map((l) => [key(l), l]));
-  const changes: LineChange[] = [];
-  for (const l of after) {
-    const k = key(l);
-    const b = old.get(k);
-    old.delete(k);
-    if (!b) changes.push({ key: k, name: l.name, change: "added", after: pick(l) });
-    else if (JSON.stringify(pick(b)) !== JSON.stringify(pick(l))) changes.push({ key: k, name: l.name, change: "changed", before: pick(b), after: pick(l) });
-  }
-  for (const [k, b] of old) changes.push({ key: k, name: b.name, change: "removed", before: pick(b) });
-  return changes;
-}
-
-export function margin(q: Pick<Quotation, "taxableTotal" | "costTotal">) {
-  const amount = round2(q.taxableTotal - q.costTotal);
-  return { amount, percent: q.taxableTotal > 0 ? round2((amount / q.taxableTotal) * 100) : null };
-}
-
-/* ------------------------------------------------------------------ */
-/* Service                                                             */
-/* ------------------------------------------------------------------ */
-
 export interface QuotationsOptions {
   db: Pool | Db;
-  /** Resolves the customer (customers.directory(), or your own). */
-  customers: PartyDirectory;
-  /** Keeps enquiries in step (enquiries.link()). Leave out if you don't use enquiries. */
   enquiries?: EnquiryPort;
-  /** The workspace's state, to decide intra- or inter-state tax. */
-  company?: CompanyInfo;
-  /** Default "QT-{seq:5}". */
+  /** For quotations without an enquiry. */
+  customers?: PartyDirectory;
+  /** GST on a new quotation. Default 18. */
+  taxRate?: number;
+  /** Days a quotation is valid. Default 15. */
+  validityDays?: number;
+  /** Terms printed on new quotations. */
+  terms?: string | null;
+  /** For quotations without an enquiry. Default "QT-{seq:5}". */
   numberPattern?: string;
   yearStartMonth?: number;
-  /** Largest customer PO attachment, in bytes. Default 3 MB. */
-  maxAttachmentBytes?: number;
 }
 
-const ATTACHMENT_TYPES =
-  /^(application\/pdf|image\/(png|jpe?g|webp)|application\/(msword|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|spreadsheetml\.sheet))|application\/vnd\.ms-excel)$/;
+const OPEN_ENQUIRY = ["ongoing", "quoted", "on_hold"];
+
+/** "PR-E-500-1 Rev 2". */
+export const revisionLabel = (quoteNo: string, revNo: number) => `${quoteNo} Rev ${revNo}`;
+
+/** Totals as purplerings works them out: discount on the subtotal (never more than it), GST on the rest. */
+export function totals(
+  rows: readonly { qty: number; rate: number; cost: number }[],
+  header: { discountType: "amount" | "percent"; discountValue: number; taxRate: number },
+) {
+  const subtotal = sum(rows.map((r) => round2(r.qty * r.rate)));
+  const costTotal = sum(rows.map((r) => round2(r.qty * r.cost)));
+  const raw = header.discountType === "percent" ? round2((subtotal * header.discountValue) / 100) : header.discountValue;
+  const discountAmount = Math.min(Math.max(raw, 0), subtotal);
+  const taxAmount = round2(((subtotal - discountAmount) * header.taxRate) / 100);
+  return { subtotal, discountAmount, taxAmount, total: round2(subtotal - discountAmount + taxAmount), costTotal };
+}
+
+type ItemLike = Pick<QuoteItem, "aspect" | "element" | "subItem" | "details" | "size" | "qty" | "unit" | "rate">;
+export type DiffRow<T extends ItemLike = QuoteItem> =
+  | { kind: "added"; item: T }
+  | { kind: "removed"; item: T }
+  | { kind: "changed"; item: T; before: T; fields: string[] };
+
+const itemKey = (i: ItemLike) => [i.aspect ?? "", i.element, i.subItem ?? ""].join("|").toLowerCase().trim();
+
+/** Line-by-line comparison of two revisions, matched on aspect + element + sub item (as purplerings does). */
+export function diffItems<T extends ItemLike>(before: readonly T[], after: readonly T[]): DiffRow<T>[] {
+  const pool = new Map<string, T[]>();
+  for (const b of before) pool.set(itemKey(b), [...(pool.get(itemKey(b)) ?? []), b]);
+  const out: DiffRow<T>[] = [];
+  for (const a of after) {
+    const b = pool.get(itemKey(a))?.shift();
+    if (!b) {
+      out.push({ kind: "added", item: a });
+      continue;
+    }
+    const fields = (["details", "size", "qty", "unit", "rate"] as const).filter((f) =>
+      f === "qty" || f === "rate" ? Number(a[f]) !== Number(b[f]) : (a[f] ?? "") !== (b[f] ?? ""),
+    );
+    if (fields.length) out.push({ kind: "changed", item: a, before: b, fields });
+  }
+  for (const list of pool.values()) for (const b of list) out.push({ kind: "removed", item: b });
+  return out;
+}
 
 export type Quotations = ReturnType<typeof createQuotations>;
 
 export function createQuotations(options: QuotationsOptions) {
   const db = toDb(options.db);
-  const pattern = options.numberPattern ?? "QT-{seq:5}";
-  const maxBytes = options.maxAttachmentBytes ?? 3 * 1024 * 1024;
-  const now = () => new Date().toISOString();
+  const defaultTax = options.taxRate ?? 18;
+  const validity = options.validityDays ?? 15;
+  const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  const touch = () => new Date().toISOString();
 
-  async function lock(q: Queryable, ctx: Ctx, id: string) {
-    const row = await quotations.one(q, { workspaceId: ctx.workspaceId, id }, { lock: true });
-    if (!row) throw notFound("Quotation");
-    return row;
+  async function loadQuotation(q: Queryable, ctx: Ctx, id: string, lock = false) {
+    const qt = await quotations.one(q, { workspaceId: ctx.workspaceId, id }, { lock });
+    if (!qt) throw notFound("Quotation");
+    return qt;
   }
 
-  async function priced(q: Queryable, ctx: Ctx, d: z.output<typeof zQuotationInput>) {
-    const customer = await options.customers.get(q, ctx.workspaceId, d.customerId);
-    if (!customer) throw notFound("Customer");
-    const { lines: built, totals } = buildLines(d.lines);
-    const rows = built.map((l, i) => ({ ...l, costPrice: d.lines[i]!.costPrice, section: d.lines[i]!.section, imageUrl: d.lines[i]!.imageUrl }));
-    const costTotal = round2(rows.reduce((a, l) => a + l.costPrice * l.quantity, 0));
-    const home = options.company ? (await options.company(ctx.workspaceId)).state : null;
-    const header = {
-      customerId: customer.id,
-      customerName: customer.name,
-      customerTaxId: customer.taxId ?? null,
-      customerState: customer.state ?? null,
-      customerEmail: customer.email ?? null,
-      customerAddress: customer.billingAddress ?? null,
-      siteId: d.siteId,
-      validUntil: d.validUntil,
-      kindAttn: d.kindAttn,
-      subject: d.subject,
-      currency: d.currency,
-      paymentTerms: d.paymentTerms,
-      deliveryTerms: d.deliveryTerms,
-      warranty: d.warranty,
-      terms: d.terms,
-      notes: d.notes,
-      display: d.display,
-      isInterState: isInterState(home, customer.state),
-      ...totals,
-      costTotal,
-      updatedAt: now(),
-      updatedBy: ctx.actor ?? null,
-    };
-    return { header, rows };
+  /** A revision with its quotation, checked to belong to the workspace. */
+  async function loadRevision(q: Queryable, ctx: Ctx, revId: string, lock = false) {
+    const { rows } = await q.query(
+      `select r.id from qt_revisions r join qt_quotations q on q.id = r.quotation_id where r.id::text = $1 and q.workspace_id = $2`,
+      [revId, ctx.workspaceId],
+    );
+    if (!rows.length) throw notFound("Revision");
+    const rev = (await revisions.one(q, { id: revId }, { lock }))!;
+    const qt = await loadQuotation(q, ctx, rev.quotationId, lock);
+    return { rev, qt };
   }
 
-  const comment = (q: Queryable, ctx: Ctx, quote: Quotation, text: string) =>
-    quote.enquiryId && options.enquiries ? options.enquiries.comment(q, ctx, quote.enquiryId, text) : Promise.resolve();
+  const enquiryPort = () => {
+    if (!options.enquiries) throw invalid("Enquiries are not set up.", "enquiryId");
+    return options.enquiries;
+  };
 
-  async function changeStatus(ctx: Ctx, id: string, to: QuoteStatus, extra: Partial<Quotation> = {}, reason?: string | null) {
-    return db.tx(async (q) => {
-      const quote = await lock(q, ctx, id);
-      if (quote.status === to) return quote;
-      assertTransition(QUOTE_FLOW, quote.status, to, "quotation", QUOTE_STATUS_LABELS);
-      const [updated] = await quotations.update(q, { id }, { status: to, ...extra, updatedAt: now(), updatedBy: ctx.actor ?? null });
-      await comment(q, ctx, quote, `Quotation ${quoteLabel(quote)} → ${QUOTE_STATUS_LABELS[to]}${reason ? `: ${reason}` : ""}`);
-      if (to === "lost" && quote.enquiryId && options.enquiries) await options.enquiries.lost(q, ctx, quote.enquiryId, reason ?? null);
-      await audit(q, ctx, { module: "quotations", entity: "quotation", entityId: id, ref: quoteLabel(quote), action: "status", details: { from: quote.status, to, reason: reason ?? null } });
-      return updated!;
-    });
+  /** Quoting, revising and converting need the enquiry to be open. */
+  async function assertEnquiryOpen(q: Queryable, ctx: Ctx, qt: Quotation, lock = false) {
+    if (!qt.enquiryId) return;
+    const e = await enquiryPort().forQuote(q, ctx, qt.enquiryId, lock);
+    if (!OPEN_ENQUIRY.includes(e.status)) throw conflict(`Enquiry ${e.enquiryNo} is ${e.status.replace("_", " ")}: re-open it first.`);
   }
 
-  async function get(ctx: Ctx, id: string) {
-    const quote = await quotations.one(db, { workspaceId: ctx.workspaceId, id });
-    if (!quote) throw notFound("Quotation");
-    const versions = await quotations.find(db, { workspaceId: ctx.workspaceId, quoteNo: quote.quoteNo }, { orderBy: "revision" });
+  async function recalc(q: Queryable, rev: Revision) {
+    const rows = await items.find(q, { revisionId: rev.id });
+    const [updated] = await revisions.update(q, { id: rev.id }, { ...totals(rows, rev), updatedAt: touch() });
+    return updated!;
+  }
+
+  const event = (q: Queryable, ctx: Ctx, qt: Quotation, rev: Pick<Revision, "id" | "revNo">, action: string, details: Record<string, unknown> = {}) =>
+    audit(q, ctx, { module: "quotations", entity: "revision", entityId: rev.id, ref: revisionLabel(qt.quoteNo, rev.revNo), action, details });
+
+  async function full(q: Queryable, qt: Quotation, rev: Revision) {
+    const list = await items.find(q, { revisionId: rev.id }, { orderBy: "sort_order" });
+    const net = round2(rev.subtotal - rev.discountAmount);
     return {
-      ...quote,
-      label: quoteLabel(quote),
-      lines: await lines.find(db, { quotationId: id }, { orderBy: "line_no" }),
-      margin: margin(quote),
-      versions: versions.map((v) => ({ id: v.id, revision: v.revision, label: quoteLabel(v), status: v.status, grandTotal: v.grandTotal, quoteDate: v.quoteDate })),
+      ...rev,
+      label: revisionLabel(qt.quoteNo, rev.revNo),
+      items: list,
+      margin: round2(net - rev.costTotal),
+      marginPct: net > 0 ? round2(((net - rev.costTotal) / net) * 100) : null,
     };
   }
 
-  return {
-    get,
+  const service = {
+    /** Starts the quotation for an enquiry with a draft Rev 0. Asking again returns the same quotation. */
+    async create(ctx: Ctx, input: z.input<typeof zQuotationInput>) {
+      const d = zQuotationInput.parse(input);
+      return db.tx(async (q) => {
+        let quoteNo: string;
+        let customerId = d.customerId;
+        let clientName: string;
+        if (d.enquiryId) {
+          const existing = await quotations.one(q, { workspaceId: ctx.workspaceId, enquiryId: d.enquiryId });
+          if (existing) return existing;
+          const e = await enquiryPort().forQuote(q, ctx, d.enquiryId, true);
+          if (!OPEN_ENQUIRY.includes(e.status)) throw conflict(`Enquiry ${e.enquiryNo} is ${e.status.replace("_", " ")}.`);
+          quoteNo = e.enquiryNo;
+          customerId = customerId ?? e.customerId;
+          clientName = e.clientName;
+        } else {
+          if (!options.customers) throw invalid("Set up customers to quote without an enquiry.", "customerId");
+          const c = await options.customers.get(q, ctx.workspaceId, customerId!);
+          if (!c) throw notFound("Customer");
+          clientName = c.name;
+          quoteNo = await nextNumber(q, ctx, "quotations.quotation", options.numberPattern ?? "QT-{seq:5}", today(ctx), options);
+        }
+        const qt = await quotations.insert(q, {
+          workspaceId: ctx.workspaceId,
+          quoteNo,
+          enquiryId: d.enquiryId,
+          customerId,
+          clientName,
+          createdBy: ctx.actor ?? null,
+        });
+        const date = today(ctx);
+        const rev = await revisions.insert(q, {
+          quotationId: qt.id,
+          revNo: 0,
+          status: "draft",
+          quoteDate: date,
+          validUntil: addDays(date, validity),
+          taxRate: defaultTax,
+          terms: options.terms ?? null,
+          changeSummary: "Initial quotation",
+          createdBy: ctx.actor ?? null,
+        });
+        await event(q, ctx, qt, rev, "create", { client: clientName });
+        return qt;
+      });
+    },
 
-    async list(
-      ctx: Ctx,
-      query: z.input<typeof zListQuery> & { status?: QuoteStatus; customerId?: string; enquiryId?: string; latestOnly?: boolean } = {},
-    ) {
+    /** The quotation with every revision (newest first) and its items. */
+    async get(ctx: Ctx, id: string) {
+      const qt = await loadQuotation(db, ctx, id);
+      const revs = await revisions.find(db, { quotationId: id }, { orderBy: "rev_no desc" });
+      const all = await Promise.all(revs.map((r) => full(db, qt, r)));
+      const accepted = all.find((r) => r.status === "accepted") ?? null;
+      return {
+        ...qt,
+        status: accepted ? "accepted" : (all[0]?.status ?? "draft"),
+        current: accepted ?? all[0] ?? null,
+        draft: all.find((r) => r.status === "draft") ?? null,
+        revisions: all,
+      };
+    },
+
+    async getByEnquiry(ctx: Ctx, enquiryId: string) {
+      const qt = await quotations.one(db, { workspaceId: ctx.workspaceId, enquiryId });
+      return qt ? service.get(ctx, qt.id) : null;
+    },
+
+    async revision(ctx: Ctx, revId: string) {
+      const { rev, qt } = await loadRevision(db, ctx, revId);
+      return { ...(await full(db, qt, rev)), quotation: qt };
+    },
+
+    /** Quotations with their latest (or accepted) revision. */
+    async list(ctx: Ctx, query: z.input<typeof zListQuery> & { status?: RevisionStatus; enquiryId?: string; customerId?: string } = {}) {
       const { search, limit, offset } = zListQuery.parse(query);
       const { rows } = await db.query(
-        `select ${quotations.cols("t")} from qt_quotations t
-         where t.workspace_id = $1 and ($2::text is null or t.status = $2) and ($3::text is null or t.customer_id = $3)
-           and ($4::text is null or t.enquiry_id = $4)
-           and (not $5::boolean or t.revision = (select max(r.revision) from qt_quotations r where r.workspace_id = t.workspace_id and r.quote_no = t.quote_no))
-           and ($6::text is null or t.quote_no ilike '%' || $6 || '%' or t.customer_name ilike '%' || $6 || '%' or t.subject ilike '%' || $6 || '%')
-         order by t.quote_date desc, t.quote_no desc, t.revision desc limit $7 offset $8`,
-        [ctx.workspaceId, query.status ?? null, query.customerId ?? null, query.enquiryId ?? null, query.latestOnly ?? true, search || null, limit, offset],
+        `select ${quotations.cols("q")}, r.id as "revisionId", r.rev_no as "revNo", r.status, r.total::float8 as total,
+                r.quote_date::text as "quoteDate", r.valid_until::text as "validUntil"
+         from qt_quotations q
+         join lateral (select * from qt_revisions r where r.quotation_id = q.id order by (r.status = 'accepted') desc, r.rev_no desc limit 1) r on true
+         where q.workspace_id = $1 and ($2::text is null or r.status = $2) and ($3::text is null or q.enquiry_id = $3)
+           and ($4::text is null or q.customer_id = $4)
+           and ($5::text is null or q.quote_no ilike '%' || $5 || '%' or q.client_name ilike '%' || $5 || '%')
+         order by q.updated_at desc limit $6 offset $7`,
+        [ctx.workspaceId, query.status ?? null, query.enquiryId ?? null, query.customerId ?? null, search || null, limit, offset],
       );
-      return rows.map((r) => {
-        const quote = quotations.map(r);
-        return { ...quote, label: quoteLabel(quote) };
-      });
+      return rows.map((r) => ({
+        ...quotations.map(r),
+        revisionId: r.revisionId as string,
+        revNo: r.revNo as number,
+        status: r.status as RevisionStatus,
+        total: Number(r.total),
+        quoteDate: r.quoteDate as string,
+        validUntil: r.validUntil as string | null,
+      }));
     },
 
-    /** Makes a draft, usually from an enquiry (which then shows as quoted). */
-    async create(ctx: Ctx, input: QuotationInput) {
-      const d = zQuotationInput.parse(input);
+    /**
+     * Saves a draft revision's header and its whole item list, then works out the totals.
+     * An amount discount larger than the subtotal is capped at the subtotal.
+     */
+    async saveRevision(ctx: Ctx, revId: string, input: RevisionInput) {
+      const d = zRevisionInput.parse(input);
       return db.tx(async (q) => {
-        if (d.enquiryId) {
-          const { rows } = await q.query(
-            `select quote_no, revision from qt_quotations where workspace_id = $1 and enquiry_id = $2
-             and status not in ('revised', 'lost', 'cancelled') limit 1`,
-            [ctx.workspaceId, d.enquiryId],
-          );
-          if (rows[0]) throw conflict(`This enquiry already has quotation ${quoteLabel({ quoteNo: rows[0].quote_no, revision: rows[0].revision })}. Revise that one instead.`);
-          if (options.enquiries) await options.enquiries.quote(q, ctx, d.enquiryId, d.customerId);
-        }
-        const { header, rows } = await priced(q, ctx, d);
-        const quoteDate = d.quoteDate ?? today(ctx);
-        const quoteNo = await nextNumber(q, ctx, "quotations.quotation", pattern, quoteDate, options);
-        const quote = await quotations.insert(q, {
-          ...header,
-          quoteNo,
-          revision: 0,
-          quoteDate,
-          enquiryId: d.enquiryId,
-          status: "draft",
-          workspaceId: ctx.workspaceId,
-          createdBy: ctx.actor ?? null,
+        const { rev, qt } = await loadRevision(q, ctx, revId, true);
+        assertStatus(rev.status, ["draft"], `${revisionLabel(qt.quoteNo, rev.revNo)} is ${rev.status} and locked. Make a new revision to change it.`);
+        await assertEnquiryOpen(q, ctx, qt);
+        const [header] = await revisions.update(q, { id: revId }, {
+          quoteDate: d.quoteDate ?? rev.quoteDate,
+          validUntil: d.validUntil,
+          discountType: d.discountType,
+          discountValue: d.discountValue,
+          taxRate: d.taxRate ?? rev.taxRate,
+          changeSummary: d.changeSummary ?? rev.changeSummary,
+          notes: d.notes,
+          terms: d.terms,
         });
-        await lines.insertMany(q, rows.map((l) => ({ ...l, quotationId: quote.id })));
-        await comment(q, ctx, quote, `Quotation ${quoteNo} created.`);
-        await audit(q, ctx, { module: "quotations", entity: "quotation", entityId: quote.id, ref: quoteNo, action: "create", details: { total: quote.grandTotal } });
-        return quote;
-      });
-    },
-
-    /** Only drafts can be changed. A sent quotation is revised instead, so what the customer saw stays on record. */
-    async update(ctx: Ctx, id: string, input: QuotationInput) {
-      const d = zQuotationInput.parse(input);
-      return db.tx(async (q) => {
-        const before = await lock(q, ctx, id);
-        if (before.status !== "draft") {
-          throw conflict(`A quotation that is "${QUOTE_STATUS_LABELS[before.status]}" can't be edited. Revise it to make a new version.`);
+        await items.remove(q, { revisionId: revId });
+        if (d.items.length) {
+          await items.insertMany(q, d.items.map((r, i) => ({ ...r, revisionId: revId, sortOrder: i, amount: round2(r.qty * r.rate) })));
         }
-        if (d.customerId !== before.customerId && before.enquiryId) throw invalid("The customer must stay the enquiry's customer.", "customerId");
-        const { header, rows } = await priced(q, ctx, d);
-        const [quote] = await quotations.update(q, { id }, { ...header, quoteDate: d.quoteDate ?? before.quoteDate });
-        await lines.remove(q, { quotationId: id });
-        await lines.insertMany(q, rows.map((l) => ({ ...l, quotationId: id })));
-        await audit(q, ctx, { module: "quotations", entity: "quotation", entityId: id, ref: quoteLabel(before), action: "update", details: { total: quote!.grandTotal } });
-        return quote!;
+        const saved = await recalc(q, header!);
+        await quotations.update(q, { id: qt.id }, { updatedAt: touch() });
+        await event(q, ctx, qt, rev, "save", { items: d.items.length, oldTotal: rev.total, newTotal: saved.total });
+        return full(q, qt, saved);
       });
     },
 
-    /** Marks a draft as sent. Call it when the PDF is generated or emailed, or when it is handed over. */
-    markSent: (ctx: Ctx, id: string) => changeStatus(ctx, id, "sent", { sentAt: now() }),
-    confirm: (ctx: Ctx, id: string) => changeStatus(ctx, id, "confirmed", { confirmedAt: now() }),
-    async markLost(ctx: Ctx, id: string, reason: string) {
-      if (!reason?.trim()) throw invalid("Give a reason.", "reason");
-      return changeStatus(ctx, id, "lost", { closeReason: reason.trim() }, reason.trim());
-    },
-    async cancel(ctx: Ctx, id: string, reason: string) {
-      if (!reason?.trim()) throw invalid("Give a reason.", "reason");
-      return changeStatus(ctx, id, "cancelled", { closeReason: reason.trim() }, reason.trim());
-    },
-
-    /** Makes the next version (revision + 1) as an editable draft. The current version becomes "Revised". */
-    async revise(ctx: Ctx, id: string, reason?: string | null) {
+    /** Sends a draft to the client. It is locked from now on, and an earlier sent revision is superseded. */
+    async send(ctx: Ctx, revId: string) {
       return db.tx(async (q) => {
-        const quote = await lock(q, ctx, id);
-        if (quote.status === "draft") throw conflict("This version is still a draft. Edit it directly.");
-        assertTransition(QUOTE_FLOW, quote.status, "revised", "quotation", QUOTE_STATUS_LABELS);
-        const { rows } = await q.query("select max(revision)::int as latest from qt_quotations where workspace_id = $1 and quote_no = $2", [ctx.workspaceId, quote.quoteNo]);
-        if (rows[0].latest !== quote.revision) throw conflict("Only the latest version can be revised.");
-        const {
-          id: _id, status: _s, sentAt: _sa, confirmedAt: _ca, createdAt: _cr, updatedAt: _up, customerPoNo: _a, customerPoDate: _b,
-          attachmentName: _c, attachmentType: _d, poAttachedAt: _e, orderId: _f, closeReason: _g, ...copy
-        } = quote;
-        const next = await quotations.insert(q, {
-          ...copy,
-          revision: quote.revision + 1,
-          status: "draft",
-          quoteDate: today(ctx),
-          revisedFromId: quote.id,
-          revisionReason: reason?.trim() || null,
-          createdBy: ctx.actor ?? null,
-          updatedBy: ctx.actor ?? null,
-        });
-        const old = await lines.find(q, { quotationId: id }, { orderBy: "line_no" });
-        await lines.insertMany(q, old.map(({ id: _lid, quotationId: _qid, ...l }) => ({ ...l, quotationId: next.id })));
-        await quotations.update(q, { id }, { status: "revised", updatedAt: now(), updatedBy: ctx.actor ?? null });
-        await comment(q, ctx, quote, `Quotation revised: ${quoteLabel(quote)} → ${quoteLabel(next)}${reason ? ` (${reason})` : ""}`);
-        await audit(q, ctx, { module: "quotations", entity: "quotation", entityId: next.id, ref: quoteLabel(next), action: "revise", details: { from: quoteLabel(quote), reason: reason ?? null } });
-        return next;
-      });
-    },
-
-    /** Records the customer's purchase order (optionally with the file) on a sent or confirmed quotation. */
-    async attachCustomerPo(ctx: Ctx, id: string, input: CustomerPoInput) {
-      const d = zCustomerPo.parse(input);
-      if (d.file) {
-        if (!ATTACHMENT_TYPES.test(d.file.type)) throw invalid("Attach the PO as a PDF, an image (JPG, PNG, WebP) or a Word or Excel file.", "file");
-        if (Math.floor((d.file.base64.length * 3) / 4) > maxBytes) throw invalid(`The file must be ${Math.round(maxBytes / 1024 / 1024)} MB or smaller.`, "file");
-      }
-      return db.tx(async (q) => {
-        const quote = await lock(q, ctx, id);
-        if (!["sent", "confirmed", "order_confirmed"].includes(quote.status)) throw conflict("A customer PO can be attached once the quotation has been sent.");
-        if (quote.orderId) throw conflict("The order has already been saved for this quotation.");
-        const fileName = d.file?.name.replace(/[^\w.\- ()]/g, "_").slice(0, 200) ?? null;
+        const { rev, qt } = await loadRevision(q, ctx, revId, true);
+        assertStatus(rev.status, ["draft"], "Only a draft revision can be sent.");
+        await assertEnquiryOpen(q, ctx, qt, true);
+        const { rows } = await q.query("select 1 from qt_items where revision_id = $1 limit 1", [revId]);
+        if (!rows.length) throw invalid("Add at least one item before sending.");
         await q.query(
-          `update qt_quotations set status = 'order_confirmed', confirmed_at = coalesce(confirmed_at, now()), customer_po_no = $2,
-             customer_po_date = $3, attachment_name = coalesce($4, attachment_name), attachment_type = coalesce($5, attachment_type),
-             attachment = coalesce($6, attachment), po_attached_at = now(), updated_at = now(), updated_by = $7
-           where id = $1`,
-          [id, d.poNo, d.poDate ?? today(ctx), fileName, d.file?.type ?? null, d.file?.base64 ?? null, ctx.actor ?? null],
+          "update qt_revisions set status = 'superseded', updated_at = now() where quotation_id = $1 and id <> $2 and status = 'sent'",
+          [qt.id, revId],
         );
-        await comment(q, ctx, quote, `Customer PO ${d.poNo} attached to ${quoteLabel(quote)}. Order confirmed.`);
-        await audit(q, ctx, { module: "quotations", entity: "quotation", entityId: id, ref: quoteLabel(quote), action: "status", details: { from: quote.status, to: "order_confirmed", customerPoNo: d.poNo } });
-        return (await quotations.one(q, { id }))!;
+        const [sent] = await revisions.update(q, { id: revId }, { status: "sent", sentOn: today(ctx), updatedAt: touch() });
+        if (qt.enquiryId) await enquiryPort().quoted(q, ctx, qt.enquiryId);
+        await quotations.update(q, { id: qt.id }, { updatedAt: touch() });
+        await event(q, ctx, qt, rev, "send", { total: rev.total });
+        return sent!;
       });
     },
 
-    /** The attached customer PO file, or null. */
-    async attachment(ctx: Ctx, id: string) {
-      const { rows } = await db.query(
-        "select attachment_name as name, attachment_type as type, attachment as base64 from qt_quotations where workspace_id = $1 and id = $2",
-        [ctx.workspaceId, id],
-      );
-      if (!rows[0]) throw notFound("Quotation");
-      return rows[0].base64 ? (rows[0] as { name: string; type: string; base64: string }) : null;
+    /** Starts the next revision, copied from the latest, with why it is being made. */
+    async revise(ctx: Ctx, quotationId: string, summary?: string | null) {
+      const why = z.string().trim().max(500).nullish().parse(summary);
+      return db.tx(async (q) => {
+        const qt = await loadQuotation(q, ctx, quotationId, true);
+        await assertEnquiryOpen(q, ctx, qt);
+        const revs = await revisions.find(q, { quotationId }, { orderBy: "rev_no desc" });
+        if (revs.some((r) => r.status === "draft")) throw conflict("A draft revision already exists. Edit or send it first.");
+        if (revs.some((r) => r.status === "accepted")) throw conflict("This quotation has already been accepted.");
+        const last = revs[0]!;
+        const date = today(ctx);
+        const next = await revisions.insert(q, {
+          quotationId,
+          revNo: last.revNo + 1,
+          status: "draft",
+          quoteDate: date,
+          validUntil: addDays(date, validity),
+          discountType: last.discountType,
+          discountValue: last.discountValue,
+          taxRate: last.taxRate,
+          notes: last.notes,
+          terms: last.terms,
+          changeSummary: why || `Revision ${last.revNo + 1}`,
+          createdBy: ctx.actor ?? null,
+        });
+        const copied = await items.find(q, { revisionId: last.id }, { orderBy: "sort_order" });
+        if (copied.length) await items.insertMany(q, copied.map(({ id: _id, revisionId: _rev, ...it }) => ({ ...it, revisionId: next.id })));
+        const saved = await recalc(q, next);
+        await quotations.update(q, { id: quotationId }, { updatedAt: touch() });
+        await event(q, ctx, qt, next, "revise", { fromRev: last.revNo, summary: why ?? null });
+        return full(q, qt, saved);
+      });
     },
 
-    /** What changed from the previous version (or from `otherId`). */
-    async diff(ctx: Ctx, id: string, otherId?: string) {
-      const quote = await quotations.one(db, { workspaceId: ctx.workspaceId, id });
-      if (!quote) throw notFound("Quotation");
-      const baseId = otherId ?? quote.revisedFromId;
-      if (!baseId) return { from: null, to: quoteLabel(quote), changes: [], totals: null };
-      const base = await quotations.one(db, { workspaceId: ctx.workspaceId, id: baseId });
-      if (!base) throw notFound("Earlier version");
-      const [a, b] = await Promise.all([lines.find(db, { quotationId: base.id }), lines.find(db, { quotationId: id })]);
+    /** Throws away a draft revision after Rev 0 (the revisions before it stay as they were). */
+    async discardDraft(ctx: Ctx, revId: string) {
+      return db.tx(async (q) => {
+        const { rev, qt } = await loadRevision(q, ctx, revId, true);
+        assertStatus(rev.status, ["draft"], "Only a draft revision can be discarded.");
+        if (rev.revNo === 0) throw conflict("Rev 0 is the quotation itself: mark the enquiry lost or cancelled instead.");
+        await revisions.remove(q, { id: revId });
+        await event(q, ctx, qt, rev, "discard");
+        return { ok: true };
+      });
+    },
+
+    /** What changed between a revision and another one (by default the one before it). */
+    async diff(ctx: Ctx, revId: string, againstRevId?: string) {
+      const { rev, qt } = await loadRevision(db, ctx, revId);
+      const before = againstRevId
+        ? (await loadRevision(db, ctx, againstRevId)).rev
+        : await revisions.one(db, { quotationId: qt.id, revNo: rev.revNo - 1 });
+      if (!before || before.quotationId !== qt.id) throw notFound("Earlier revision");
+      const [a, b] = await Promise.all([
+        items.find(db, { revisionId: before.id }, { orderBy: "sort_order" }),
+        items.find(db, { revisionId: rev.id }, { orderBy: "sort_order" }),
+      ]);
       return {
-        from: quoteLabel(base),
-        to: quoteLabel(quote),
-        changes: diffLines(a, b),
-        totals: { before: base.grandTotal, after: quote.grandTotal, change: round2(quote.grandTotal - base.grandTotal) },
+        from: revisionLabel(qt.quoteNo, before.revNo),
+        to: revisionLabel(qt.quoteNo, rev.revNo),
+        totalBefore: before.total,
+        totalAfter: rev.total,
+        change: round2(rev.total - before.total),
+        rows: diffItems(a, b),
       };
     },
 
-    /** The port sales orders use to make an order from a confirmed quotation. */
+    /** Rev 0 against the accepted (or latest sent) value: how much negotiation took off. */
+    async negotiation(ctx: Ctx, range: { from?: string; to?: string } = {}) {
+      const { rows } = await db.query(
+        `select q.id, q.quote_no, q.client_name,
+                (select total from qt_revisions where quotation_id = q.id and rev_no = 0)::float8 as first,
+                f.total::float8 as final, f.rev_no as final_rev, f.status as final_status
+         from qt_quotations q
+         join lateral (select * from qt_revisions r where r.quotation_id = q.id and r.status <> 'draft'
+                       order by (r.status = 'accepted') desc, r.rev_no desc limit 1) f on true
+         where q.workspace_id = $1 and ($2::date is null or q.created_at::date >= $2) and ($3::date is null or q.created_at::date <= $3)
+         order by q.created_at desc`,
+        [ctx.workspaceId, range.from ?? null, range.to ?? null],
+      );
+      const list = rows.map((r) => {
+        const first = Number(r.first);
+        const final = Number(r.final);
+        return {
+          quotationId: r.id as string,
+          quoteNo: r.quote_no as string,
+          clientName: r.client_name as string,
+          firstValue: first,
+          finalValue: final,
+          finalRev: r.final_rev as number,
+          accepted: r.final_status === "accepted",
+          change: round2(final - first),
+          changePct: first ? round2(((final - first) / first) * 100) : 0,
+        };
+      });
+      const acc = list.filter((l) => l.accepted);
+      return {
+        quotations: list,
+        accepted: {
+          count: acc.length,
+          firstValue: sum(acc.map((l) => l.firstValue)),
+          finalValue: sum(acc.map((l) => l.finalValue)),
+          averageChangePct: acc.length ? round2(acc.reduce((n, l) => n + l.changePct, 0) / acc.length) : 0,
+        },
+      };
+    },
+
+    /** For the enquiries module: a lost or cancelled enquiry's draft and sent revisions are rejected. */
+    enquiryHooks() {
+      return {
+        async closed(q: Queryable, ctx: Ctx, enquiryId: string) {
+          const qt = await quotations.one(q, { workspaceId: ctx.workspaceId, enquiryId });
+          if (!qt) return;
+          const { rows } = await q.query(
+            `update qt_revisions set status = 'rejected', decided_on = $2, updated_at = now()
+             where quotation_id = $1 and status in ('draft', 'sent') returning id, rev_no`,
+            [qt.id, today(ctx)],
+          );
+          for (const r of rows) await event(q, ctx, qt, { id: r.id, revNo: r.rev_no }, "reject", { reason: "enquiry closed" });
+        },
+      };
+    },
+
+    /**
+     * For sales orders: accepts a revision (the one given, else the latest sent, else the draft),
+     * supersedes the other sent ones and returns its items as order lines. The revision discount is
+     * shared across the lines by value, and the revision's GST rate goes on every line.
+     */
     orderSource(): QuotationSource {
       return {
-        async take(q, ctx, quotationId) {
-          const quote = await lock(q, ctx, quotationId);
-          if (quote.orderId) throw conflict(`An order has already been saved for ${quoteLabel(quote)}.`);
-          if (!QUOTE_ORDERABLE.includes(quote.status)) throw conflict(`Confirm ${quoteLabel(quote)} before making an order from it.`);
-          return { quotation: quote, lines: await lines.find(q, { quotationId }, { orderBy: "line_no" }) };
+        async take(q, ctx, quotationId, revisionId) {
+          const qt = await loadQuotation(q, ctx, quotationId, true);
+          if (qt.orderId) throw conflict(`${qt.quoteNo} is already an order.`);
+          const revs = await revisions.find(q, { quotationId }, { orderBy: "rev_no desc", lock: true });
+          const rev = revisionId
+            ? revs.find((r) => r.id === revisionId)
+            : (revs.find((r) => r.status === "sent") ?? revs.find((r) => r.status === "draft"));
+          if (!rev && revisionId) throw notFound("Revision");
+          if (!rev) throw conflict(`${qt.quoteNo} has no draft or sent revision to convert.`);
+          const label = revisionLabel(qt.quoteNo, rev.revNo);
+          assertStatus(rev.status, ["draft", "sent"], `${label} is ${rev.status} and can't be converted.`);
+          await assertEnquiryOpen(q, ctx, qt, true);
+          if (!qt.customerId) {
+            throw invalid(`Link ${qt.clientName} to a customer (on the enquiry or its lead) before making the order.`, "customerId");
+          }
+          const billable = (await items.find(q, { revisionId: rev.id }, { orderBy: "sort_order" })).filter((i) => i.qty > 0);
+          if (!billable.length) throw invalid(`${label} has no items.`);
+
+          await q.query(
+            "update qt_revisions set status = 'superseded', updated_at = now() where quotation_id = $1 and id <> $2 and status = 'sent'",
+            [quotationId, rev.id],
+          );
+          await revisions.update(q, { id: rev.id }, { status: "accepted", decidedOn: today(ctx), sentOn: rev.sentOn ?? today(ctx), updatedAt: touch() });
+          await event(q, ctx, qt, rev, "accept", { total: rev.total });
+
+          let left = rev.discountAmount;
+          const lines: DocLine[] = billable.map((it, i) => {
+            const share = i === billable.length - 1 ? left : round2((rev.discountAmount * it.amount) / (rev.subtotal || 1));
+            left = round2(left - share);
+            const r = priceLine({ quantity: it.qty, unitPrice: it.rate, discountType: "amount", discountValue: share, taxRate: rev.taxRate });
+            const attributes: Record<string, string> = {};
+            if (it.aspect) attributes.Aspect = it.aspect;
+            if (it.size) attributes.Size = it.size;
+            return {
+              lineNo: i + 1,
+              itemId: it.itemId,
+              sku: null,
+              name: it.subItem ? `${it.element} – ${it.subItem}` : it.element,
+              description: it.details,
+              uom: it.unit,
+              quantity: it.qty,
+              unitPrice: it.rate,
+              discountType: "amount",
+              discountValue: share,
+              discountAmount: r.discountAmount,
+              taxCode: null,
+              taxRate: rev.taxRate,
+              taxableValue: r.taxableValue,
+              taxAmount: r.taxAmount,
+              lineTotal: r.lineTotal,
+              attributes,
+            };
+          });
+          return {
+            quotation: { id: qt.id, customerId: qt.customerId, enquiryId: qt.enquiryId, notes: rev.notes, quoteNo: label, revision: rev.revNo },
+            lines,
+          };
         },
         async ordered(q, ctx, quotationId, orderId) {
-          const quote = await lock(q, ctx, quotationId);
-          await quotations.update(q, { id: quotationId }, { status: "ordered", orderId, updatedAt: now(), updatedBy: ctx.actor ?? null });
-          if (quote.enquiryId && options.enquiries) await options.enquiries.converted(q, ctx, quote.enquiryId, orderId);
-          await comment(q, ctx, quote, `Order saved from ${quoteLabel(quote)}.`);
-          await audit(q, ctx, { module: "quotations", entity: "quotation", entityId: quotationId, ref: quoteLabel(quote), action: "status", details: { from: quote.status, to: "ordered", orderId } });
+          const qt = await loadQuotation(q, ctx, quotationId, true);
+          await quotations.update(q, { id: quotationId }, { orderId, updatedAt: touch() });
+          if (qt.enquiryId) await enquiryPort().converted(q, ctx, qt.enquiryId);
         },
       };
-    },
-
-    /** Copies a quotation's lines into input shape (for "duplicate" or "make a similar one"). */
-    async linesAsInput(ctx: Ctx, id: string) {
-      const quote = await quotations.one(db, { workspaceId: ctx.workspaceId, id });
-      if (!quote) throw notFound("Quotation");
-      return (await lines.find(db, { quotationId: id }, { orderBy: "line_no" })).map((l) => ({ ...lineToInput(l), costPrice: l.costPrice, section: l.section, imageUrl: l.imageUrl }));
     },
 
     withTx: (q: Queryable) => createQuotations({ ...options, db: inTransaction(q) }),
   };
+  return service;
 }
 
-/* ------------------------------------------------------------------ */
-/* Routes                                                              */
-/* ------------------------------------------------------------------ */
+const COST_KEYS = new Set(["cost", "costTotal", "margin", "marginPct"]);
+
+/** Removes internal costs and margins for people without quotations.cost. */
+function hideCost<T>(ctx: RequestContext, value: T): T {
+  if (can(ctx.permissions, "quotations.cost")) return value;
+  return JSON.parse(JSON.stringify(value, (key, v) => (COST_KEYS.has(key) ? undefined : v)));
+}
 
 export function quotationRoutes(service: Quotations): RouteGroup {
-  const reason = z.object({ reason: z.string().max(1000) });
   const listQuery = zListQuery.extend({
-    status: z.enum(QUOTE_STATUSES).optional(),
-    customerId: z.string().optional(),
+    status: z.enum(REVISION_STATUSES).optional(),
     enquiryId: z.string().optional(),
-    latestOnly: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
+    customerId: z.string().optional(),
   });
   return {
     prefix: "quotations",
     routes: [
       route.get("", "quotations.view", (ctx, { query }) => service.list(ctx, listQuery.parse(query))),
-      route.post("", "quotations.manage", (ctx, { body }) => service.create(ctx, body as QuotationInput)),
-      route.get(":id", "quotations.view", async (ctx, { params }) => {
-        const quote = await service.get(ctx, params.id!);
-        // People without quotations.cost don't see internal cost or margin.
-        if (can(ctx.permissions, "quotations.cost")) return quote;
-        return { ...quote, costTotal: undefined, margin: undefined, lines: quote.lines.map((l) => ({ ...l, costPrice: undefined })) };
-      }),
-      route.put(":id", "quotations.manage", (ctx, { params, body }) => service.update(ctx, params.id!, body as QuotationInput)),
-      route.get(":id/diff", "quotations.view", (ctx, { params, query }) => service.diff(ctx, params.id!, query.against)),
-      route.post(":id/send", "quotations.manage", (ctx, { params }) => service.markSent(ctx, params.id!)),
-      route.post(":id/confirm", "quotations.manage", (ctx, { params }) => service.confirm(ctx, params.id!)),
-      route.post(":id/lost", "quotations.manage", (ctx, { params, body }) => service.markLost(ctx, params.id!, reason.parse(body).reason)),
-      route.post(":id/cancel", "quotations.manage", (ctx, { params, body }) => service.cancel(ctx, params.id!, reason.parse(body).reason)),
-      route.post(":id/revise", "quotations.manage", (ctx, { params, body }) =>
-        service.revise(ctx, params.id!, z.object({ reason: z.string().max(1000).nullish() }).parse(body ?? {}).reason),
+      route.post("", "quotations.manage", (ctx, { body }) => service.create(ctx, body as z.input<typeof zQuotationInput>)),
+      route.get("negotiation", "quotations.view", (ctx, { query }) =>
+        service.negotiation(ctx, z.object({ from: zDate.optional(), to: zDate.optional() }).parse(query)),
       ),
-      route.post(":id/customer-po", "quotations.manage", (ctx, { params, body }) => service.attachCustomerPo(ctx, params.id!, body as CustomerPoInput)),
-      route.get(":id/customer-po/file", "quotations.view", async (ctx, { params }) => {
-        const file = await service.attachment(ctx, params.id!);
-        if (!file) throw notFound("Attachment");
-        return new Response(Buffer.from(file.base64, "base64"), {
-          headers: {
-            "content-type": file.type,
-            "content-disposition": `attachment; filename="${file.name.replace(/"/g, "")}"`,
-            "cache-control": "private, no-store",
-            "x-content-type-options": "nosniff",
-          },
-        });
-      }),
+      route.get("revisions/:revId", "quotations.view", async (ctx, { params }) => hideCost(ctx, await service.revision(ctx, params.revId!))),
+      route.put("revisions/:revId", "quotations.manage", async (ctx, { params, body }) =>
+        hideCost(ctx, await service.saveRevision(ctx, params.revId!, body as RevisionInput)),
+      ),
+      route.post("revisions/:revId/send", "quotations.manage", (ctx, { params }) => service.send(ctx, params.revId!)),
+      route.del("revisions/:revId", "quotations.manage", (ctx, { params }) => service.discardDraft(ctx, params.revId!)),
+      route.get("revisions/:revId/diff", "quotations.view", (ctx, { params, query }) => service.diff(ctx, params.revId!, query.against)),
+      route.get(":id", "quotations.view", async (ctx, { params }) => hideCost(ctx, await service.get(ctx, params.id!))),
+      route.post(":id/revise", "quotations.manage", async (ctx, { params, body }) =>
+        hideCost(ctx, await service.revise(ctx, params.id!, z.object({ summary: z.string().nullish() }).parse(body ?? {}).summary)),
+      ),
     ],
   };
 }

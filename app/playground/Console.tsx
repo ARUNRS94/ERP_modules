@@ -29,7 +29,7 @@ const SAMPLES: Record<string, unknown> = {
   "POST /api/erp/customers": { name: "Ravi Traders", state: "Karnataka", mobile: "9845000000", paymentTermsDays: 15 },
   "POST /api/erp/vendors": { name: "Sri Balaji Hardware", state: "Tamil Nadu", upiId: "balaji@upi" },
   "POST /api/erp/leads": { name: "Anand Kumar", phone: "9840011122", source: "Instagram", expectedValue: 180000 },
-  "POST /api/erp/enquiries": { type: "new_order", customerId: "{customer}", subject: "Kitchen cabinets", items: [{ name: "Base cabinet", quantity: 6 }] },
+  "POST /api/erp/enquiries": { customerId: "{customer}", type: "Kitchen", aspects: ["Cabinets", "Countertop"], budget: 250000, seriousness: "S50" },
   "POST /api/erp/sales-orders": { customerId: "{customer}", lines: [{ name: "Study table", quantity: 1, unitPrice: 14000, taxRate: 18 }] },
   "POST /api/erp/invoicing/direct": { customerId: "{customer}", lines: [{ name: "Design fee", quantity: 1, unitPrice: 10000, taxRate: 18 }] },
   "POST /api/erp/invoicing": { sourceType: "sales-order", sourceId: "{order}" },

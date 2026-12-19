@@ -25,8 +25,8 @@ interface Info {
 
 const INFO: Info[] = [
   { name: "leads", title: "Leads", group: "sell", summary: "Leads, follow-ups and a funnel of where they came from and how many were won.", from: "purplerings", doc: "L-00001" },
-  { name: "enquiries", title: "Enquiries", group: "sell", summary: "Enquiries by type — new order, AMC or service — with items and a comment trail.", from: "t3test", doc: "ENQ-00001" },
-  { name: "quotations", title: "Quotations", group: "sell", summary: "Quotations with cost and margin, revisions as -R1, -R2, and the customer's PO attached.", from: "t3test", doc: "QT-00001" },
+  { name: "enquiries", title: "Enquiries", group: "sell", summary: "A lead's enquiries, numbered from it (E-00001-1, -2…), with event, budget and seriousness; lost reasons win or lose the lead.", from: "purplerings", doc: "E-00001-1" },
+  { name: "quotations", title: "Quotations", group: "sell", summary: "One quotation per enquiry in revisions (Rev 0, 1, 2…): sent ones are locked, each change is a new revision with a diff.", from: "purplerings", doc: "E-00001-1 Rev 0" },
   { name: "sales-orders", title: "Sales orders", group: "sell", summary: "Orders through advance, production, dispatch and delivery, with service orders on a parent.", from: "magu, t3test", doc: "SO-00001" },
   { name: "invoicing", title: "Invoicing", group: "sell", summary: "GST invoices from orders, in parts if needed, with the advance applied. Cancel and re-issue, never edit.", from: "t3test, magu", doc: "INV-00001" },
   { name: "purchasing", title: "Purchasing", group: "buy", summary: "Purchase orders with approval, goods receipts that note damage, and what each vendor is owed.", from: "t3test, purplerings", doc: "PO-00001" },

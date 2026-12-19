@@ -19,11 +19,13 @@ interface Result {
 /** What the chain looks like before anyone runs it: the numbers a new company's first documents get. */
 const SAMPLE: Result = {
   sell: [
-    { kind: "Enquiry", no: "ENQ-00001", detail: "2 wardrobes for Meera Interiors" },
-    { kind: "Quotation", no: "QT-00001", detail: "₹59,000, sent and confirmed" },
-    { kind: "Sales order", no: "SO-00001", detail: "Made from the quotation" },
+    { kind: "Lead", no: "L-00001", detail: "Meera Interiors, from Instagram" },
+    { kind: "Enquiry", no: "E-00001-1", detail: "2 wardrobes, numbered from the lead" },
+    { kind: "Quotation", no: "Rev 0", detail: "₹59,000 sent" },
+    { kind: "Revision", no: "Rev 1", detail: "₹53,100 after ₹5,000 off, accepted" },
+    { kind: "Sales order", no: "SO-00001", detail: "Made from E-00001-1 Rev 1" },
     { kind: "Receipt", no: "RCPT-00001", detail: "₹20,000 advance by UPI" },
-    { kind: "Invoice", no: "INV-00001", detail: "CGST ₹4,500 + SGST ₹4,500, ₹39,000 still due" },
+    { kind: "Invoice", no: "INV-00001", detail: "CGST ₹4,050 + SGST ₹4,050, ₹33,100 still due" },
   ],
   buy: [
     { kind: "Purchase order", no: "PO-00001", detail: "10 plywood sheets, ₹25,960 with IGST" },
@@ -89,7 +91,7 @@ export function Chain() {
         </button>
         <p>
           {runs
-            ? `The server made these ${[...result.sell, ...result.buy].filter((s) => /-\d/.test(s.no)).length} documents in ${result.ms} ms. Each run issues the next numbers.`
+            ? `The server made these ${[...result.sell, ...result.buy].filter((s) => /-\d|^Rev \d/.test(s.no)).length} documents in ${result.ms} ms. Each run issues the next numbers.`
             : "Runs both through the real modules on the server, with GST, stock and payment checks."}
         </p>
       </div>
