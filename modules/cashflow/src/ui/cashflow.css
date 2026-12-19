@@ -1,0 +1,1081 @@
+/*
+ * The module inherits the host's font and text colour, and mixes its borders
+ * and muted tones from them. --cf-*-host values are read from the page by
+ * adopt-theme.ts. A host can override any --cf-* variable on .cf or above it,
+ * or pass the theme prop.
+ */
+.cf {
+  --_accent: var(--cf-accent, var(--cf-accent-host, #2563c9));
+  --_on-accent: var(--cf-on-accent, var(--cf-on-accent-host, #fff));
+  --_surface: var(--cf-surface, var(--cf-surface-host, Canvas));
+  --_radius: var(--cf-radius, var(--cf-radius-host, 6px));
+  --_income: var(--cf-income, #0f8a6a);
+  --_expense: var(--cf-expense, #d9622b);
+  --_muted: color-mix(in srgb, currentColor 68%, transparent);
+  --_line: color-mix(in srgb, currentColor 14%, transparent);
+  --_control-line: color-mix(in srgb, currentColor 48%, transparent);
+  --_band: var(--cf-band, color-mix(in srgb, var(--_accent) 9%, var(--_surface)));
+  /* Mixing in the text colour darkens it on light pages and lightens it on dark ones. */
+  --_bad: var(--cf-bad, color-mix(in srgb, #e03a3b 78%, currentColor));
+  color: inherit;
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.cf *,
+.cf *::before {
+  box-sizing: border-box;
+}
+.cf :where(button, input, select) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+.cf :where(h2, h3, p, ul, dl, dd, form) {
+  margin: 0;
+  padding: 0;
+}
+.cf :where(ul) {
+  list-style: none;
+}
+.cf :focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: 1px;
+}
+.cf-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.cf .cf-note {
+  color: var(--_muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.cf .cf-bad {
+  color: var(--_bad);
+}
+
+/* Controls */
+.cf .cf-button {
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--_control-line);
+  border-radius: var(--_radius);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cf .cf-button:hover {
+  background: var(--_band);
+}
+.cf .cf-button.cf-primary {
+  border-color: var(--_accent);
+  background: var(--_accent);
+  color: var(--_on-accent);
+  font-weight: 600;
+}
+.cf .cf-button.cf-primary:hover {
+  background: color-mix(in srgb, var(--_accent) 88%, currentColor);
+}
+.cf button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cf .cf-quiet {
+  padding: 0.25rem 0.125rem;
+  border: 0;
+  background: none;
+  color: var(--_muted);
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-decoration-color: var(--_line);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.cf .cf-quiet:hover {
+  color: inherit;
+  text-decoration-color: currentColor;
+}
+.cf select,
+.cf .cf-input,
+.cf .cf-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--_control-line);
+  border-radius: var(--_radius);
+  background: var(--_surface);
+}
+
+/* Toolbar */
+.cf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+.cf-segment {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--_control-line);
+  border-radius: var(--_radius);
+}
+.cf .cf-segment button {
+  min-height: 2rem;
+  padding: 0.25rem 0.875rem;
+  border: 0;
+  border-radius: max(0px, calc(var(--_radius) - 3px));
+  background: none;
+  cursor: pointer;
+}
+.cf .cf-segment button[aria-pressed="true"] {
+  background: var(--_accent);
+  color: var(--_on-accent);
+  font-weight: 600;
+}
+.cf-period {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.cf .cf-period h2 {
+  min-width: 10.5rem;
+  font-size: 1.1875rem;
+  font-weight: 650;
+  text-align: center;
+}
+.cf .cf-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: var(--_radius);
+  background: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.cf .cf-icon:hover {
+  background: var(--_band);
+}
+.cf-show {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.cf .cf-show select {
+  width: auto;
+}
+.cf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.cf .cf-message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--_radius);
+  background: var(--_band);
+}
+.cf .cf-message.cf-error {
+  background: color-mix(in srgb, var(--_bad) 11%, var(--_surface));
+}
+.cf-loading {
+  padding: 3rem 0 !important;
+  color: var(--_muted);
+}
+
+/* Headline figures */
+.cf-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 3rem;
+  margin: 1.5rem 0 1.25rem !important;
+}
+.cf-summary dt {
+  color: var(--_muted);
+  font-size: 0.875rem;
+}
+.cf-summary dd:not(.cf-note) {
+  font-size: 1.375rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+/* Table */
+.cf-scroll {
+  position: relative;
+  overflow-x: auto;
+  border-block: 1px solid var(--_line);
+}
+.cf .cf-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.cf-grid :is(th, td) {
+  height: 2.25rem;
+  padding: 0.25rem 0.625rem;
+  border: 0;
+  background: var(--_surface);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.cf-grid td {
+  min-width: 5rem;
+}
+.cf-grid .cf-start {
+  border-left: 1px solid var(--_line);
+}
+.cf-grid .cf-label {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: 11.5rem;
+  min-width: 11.5rem;
+  max-width: 11.5rem;
+  padding-left: 1.25rem;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.cf-grid .cf-period-name {
+  padding-top: 0.625rem;
+  font-weight: 600;
+  text-align: center;
+}
+.cf-grid .cf-period-name[data-current] {
+  box-shadow: inset 0 3px var(--_accent);
+}
+.cf-grid .cf-sub th {
+  height: auto;
+  color: var(--_muted);
+  font-size: 0.8125rem;
+}
+.cf-grid .cf-plan {
+  color: var(--_muted);
+}
+.cf-grid .cf-category :is(th, td) {
+  background: var(--_band);
+  color: inherit;
+  font-weight: 600;
+}
+.cf-grid .cf-category .cf-label {
+  padding-left: 0.625rem;
+}
+.cf-grid .cf-zero {
+  color: var(--_muted);
+}
+.cf-grid .cf-result :is(th, td) {
+  border-top: 1px solid var(--_line);
+  font-weight: 600;
+}
+.cf-grid .cf-result .cf-label {
+  padding-left: 0.625rem;
+}
+.cf-grid .cf-add .cf-label {
+  overflow: visible;
+}
+.cf-add form {
+  display: flex;
+  gap: 0.375rem;
+}
+
+/* Editable cells fill the cell so the whole box is a target. */
+.cf-grid td:has(> .cf-cell) {
+  padding: 0;
+}
+.cf .cf-cell {
+  display: block;
+  width: 100%;
+  min-width: 5rem;
+  height: 2.25rem;
+  padding: 0 0.625rem;
+  line-height: 2.25rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: right;
+}
+.cf input.cf-cell {
+  cursor: text;
+}
+.cf button.cf-cell {
+  cursor: pointer;
+}
+.cf .cf-cell:hover {
+  box-shadow: inset 0 0 0 1px var(--_control-line);
+}
+.cf .cf-cell:focus-visible {
+  outline-offset: -2px;
+}
+.cf .cf-cell[aria-invalid] {
+  color: var(--_bad);
+  outline: 2px solid var(--_bad);
+  outline-offset: -2px;
+}
+
+/* Chart row */
+.cf-grid .cf-chart :is(th, td) {
+  height: auto;
+  padding-bottom: 0;
+  vertical-align: bottom;
+}
+.cf-grid .cf-chart .cf-label {
+  padding: 0 0.625rem 0.75rem;
+}
+.cf .cf-legend {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+}
+.cf-swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.5rem;
+  border-radius: 2px;
+  vertical-align: -0.0625rem;
+}
+.cf-swatch.cf-planned {
+  height: 2px;
+  border-radius: 0;
+  background: currentColor;
+  vertical-align: 0.25rem;
+}
+.cf :is(.cf-bar, .cf-swatch).cf-income {
+  background: var(--_income);
+}
+.cf :is(.cf-bar, .cf-swatch).cf-expense {
+  background: var(--_expense);
+}
+.cf-bars {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 7.5rem;
+  padding-top: 0.75rem;
+}
+.cf-slot {
+  position: relative;
+  width: 1.5rem;
+  height: 100%;
+}
+.cf-bar {
+  position: absolute;
+  inset: auto 2px 0;
+  border-radius: 4px 4px 0 0;
+}
+.cf-mark {
+  position: absolute;
+  inset-inline: -2px;
+  height: 2px;
+  background: currentColor;
+  box-shadow: 0 0 0 1px var(--_surface);
+}
+.cf-tip {
+  position: absolute;
+  top: 0.25rem;
+  left: 50%;
+  z-index: 3;
+  display: none;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--_line);
+  border-radius: var(--_radius);
+  background: var(--_surface);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
+  font-size: 0.8125rem;
+  text-align: left;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.cf-tip small {
+  margin-left: 0.375rem;
+  color: var(--_muted);
+  font-size: inherit;
+}
+.cf-bars:is(:hover, :focus-visible) .cf-tip {
+  display: grid;
+}
+
+/* Dialogs */
+.cf .cf-dialog {
+  width: min(38rem, calc(100vw - 2rem));
+  max-height: min(46rem, calc(100dvh - 2rem));
+  margin: auto;
+  padding: 1.25rem 1.5rem 1.5rem;
+  border: 1px solid var(--_line);
+  border-radius: calc(var(--_radius) * 1.5);
+  background: var(--_surface);
+  color: inherit;
+  overflow-y: auto;
+}
+.cf-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.cf-dialog > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.cf .cf-dialog h2 {
+  font-size: 1.1875rem;
+  font-weight: 650;
+}
+.cf .cf-dialog h3 {
+  margin-bottom: 0.625rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.cf-dialog section + section {
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--_line);
+}
+.cf .cf-dialog > .cf-message {
+  margin-block: 0.75rem;
+}
+.cf-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: 0.875rem;
+}
+.cf-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+.cf-form .cf-wide {
+  grid-column: 1 / -1;
+}
+.cf-form .cf-button {
+  justify-self: start;
+}
+.cf-entries {
+  margin-bottom: 1.25rem;
+}
+.cf-entries li {
+  display: grid;
+  grid-template-columns: 4rem 1fr auto 6rem;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--_line);
+}
+.cf-entry-note {
+  overflow-wrap: anywhere;
+}
+.cf-manage {
+  margin-bottom: 1rem;
+}
+.cf-manage-row {
+  display: grid;
+  grid-template-columns: 1fr 10.5rem 4rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.1875rem 0 0.1875rem 1.25rem;
+}
+.cf-manage-row.cf-manage-category {
+  padding-left: 0;
+}
+.cf-manage-category .cf-input {
+  font-weight: 600;
+}
+.cf-manage-row.cf-new-category {
+  grid-template-columns: 1fr 8rem auto;
+  padding-left: 0;
+}
+.cf .cf-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.cf-check input {
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--_accent);
+}
+
+/* Entries list */
+.cf-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+.cf-filters {
+  display: grid;
+  grid-template-columns: minmax(12rem, 2fr) minmax(10rem, 1fr) 10rem 10rem auto;
+  align-items: end;
+  gap: 0.75rem;
+  margin: 1.5rem 0 1rem;
+}
+.cf-filters label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+.cf-filters > div {
+  display: flex;
+  gap: 0.5rem;
+}
+.cf-list-total {
+  margin-bottom: 0.75rem !important;
+}
+.cf .cf-list {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cf-list :is(th, td) {
+  padding: 0.5rem 0.625rem;
+  border-bottom: 1px solid var(--_line);
+  text-align: left;
+  vertical-align: baseline;
+}
+.cf-list thead th {
+  background: var(--_band);
+  font-weight: 600;
+}
+.cf-list :is(th, td):nth-child(1) {
+  white-space: nowrap;
+}
+.cf-list :is(th, td):nth-child(4) {
+  text-align: right;
+  white-space: nowrap;
+}
+.cf-list td:nth-child(3) {
+  min-width: 9rem;
+  overflow-wrap: anywhere;
+}
+.cf-import-problems {
+  max-height: 10rem;
+  margin: 0.5rem 0 !important;
+  overflow-y: auto;
+}
+
+/* Menu */
+.cf-menu {
+  position: relative;
+}
+.cf-menu > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+}
+.cf-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.cf-menu > summary::after {
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  transform: translateY(-2px) rotate(45deg);
+}
+.cf-menu > div {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 5;
+  display: grid;
+  min-width: 100%;
+  padding: 0.25rem;
+  border: 1px solid var(--_line);
+  border-radius: var(--_radius);
+  background: var(--_surface);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.16);
+}
+.cf .cf-menu > div button {
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: max(0px, calc(var(--_radius) - 3px));
+  background: none;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cf .cf-menu > div button:hover {
+  background: var(--_band);
+}
+
+/* History */
+.cf .cf-name {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.cf .cf-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.cf-filters.cf-audit-filter {
+  grid-template-columns: minmax(0, 16rem);
+}
+.cf-list.cf-audit td {
+  overflow-wrap: anywhere;
+}
+.cf-list.cf-audit td:nth-child(1) {
+  width: 13rem;
+  color: var(--_muted);
+}
+.cf .cf-more {
+  margin-top: 1rem;
+}
+.cf .cf-versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cf-versions > li {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--_line);
+}
+.cf-versions > li > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.375rem;
+}
+.cf-versions > li > div:first-child .cf-quiet {
+  margin-left: auto;
+}
+.cf-comparison {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.cf-comparison :is(th, td):nth-child(n + 2) {
+  min-width: 0;
+  text-align: right;
+}
+.cf .cf-planned-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+/* Moving plans */
+.cf-move-items {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cf-move-items legend {
+  margin-bottom: 0.375rem;
+  padding: 0;
+  font-size: 0.875rem;
+}
+.cf-move-items > div {
+  display: grid;
+  grid-template-columns: 1fr auto 8rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+.cf .cf-move-items > div > input {
+  text-align: right;
+}
+.cf input:disabled {
+  opacity: 0.5;
+}
+.cf .cf-form .cf-check input {
+  width: 1.125rem;
+  min-height: 1.125rem;
+}
+
+@media (max-width: 60rem) {
+  .cf-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 40rem) {
+  .cf-segment {
+    width: 100%;
+  }
+  .cf .cf-segment button {
+    flex: 1;
+    padding-inline: 0.25rem;
+  }
+  .cf-menu > div {
+    right: auto;
+    left: 0;
+  }
+  .cf-list.cf-audit td:nth-child(1) {
+    width: auto;
+    white-space: normal;
+  }
+  .cf-move-items > div {
+    grid-template-columns: 1fr 7rem;
+  }
+  .cf-move-items > div > .cf-note {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .cf-actions {
+    margin-left: 0;
+  }
+  .cf-summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+  }
+  .cf-summary dd:not(.cf-note) {
+    font-size: 1.125rem;
+  }
+  .cf-grid .cf-label {
+    width: 8.5rem;
+    min-width: 8.5rem;
+    max-width: 8.5rem;
+    padding-left: 0.75rem;
+  }
+  .cf-grid .cf-add form {
+    flex-direction: column;
+  }
+  .cf .cf-dialog {
+    padding: 1rem;
+  }
+  .cf-manage-row,
+  .cf-manage-row.cf-new-category {
+    grid-template-columns: 1fr 1fr;
+  }
+  .cf-manage-row .cf-input {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Clients and commitments */
+.cf {
+  --_good: var(--cf-good, color-mix(in srgb, #1a8a5a 82%, currentColor));
+  --_warn: var(--cf-warn, color-mix(in srgb, #c27c0e 85%, currentColor));
+  --_info: var(--cf-info, var(--_accent));
+}
+.cf .cf-block {
+  display: block;
+}
+.cf .cf-num {
+  text-align: right;
+  white-space: nowrap;
+}
+.cf-client-title {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.cf .cf-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cf-table :is(th, td) {
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--_line);
+  text-align: left;
+  vertical-align: top;
+}
+.cf-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--_band);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cf-table thead .cf-num {
+  text-align: right;
+}
+.cf-table tbody th {
+  font-weight: 600;
+}
+.cf-table tbody tr:hover {
+  background: color-mix(in srgb, var(--_band) 55%, transparent);
+}
+.cf .cf-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--_line);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.cf .cf-link:hover {
+  text-decoration-color: currentColor;
+}
+.cf .cf-small {
+  min-height: 1.875rem;
+  padding: 0.125rem 0.625rem;
+  font-size: 0.8125rem;
+}
+.cf .cf-later {
+  color: var(--_warn);
+  font-weight: 600;
+}
+.cf .cf-empty {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  max-width: 38rem;
+  padding: 2rem 0;
+}
+.cf-more {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem !important;
+}
+.cf-commitments .cf-filters {
+  grid-template-columns: 10rem 10rem 10rem minmax(12rem, 1fr) auto;
+}
+.cf-portfolio .cf-filters {
+  grid-template-columns: minmax(12rem, 1fr) 16rem auto auto;
+  margin-top: 1.25rem;
+}
+
+/* Tiles: counts that double as filters */
+.cf-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.cf .cf-tile {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.75rem 0.875rem 0.75rem 1rem;
+  border: 1px solid var(--_line);
+  border-left: 4px solid var(--_tile, var(--_line));
+  border-radius: var(--_radius);
+  background: var(--_surface);
+  text-align: left;
+  cursor: pointer;
+}
+.cf .cf-tile:hover {
+  border-color: var(--_control-line);
+  border-left-color: var(--_tile, var(--_control-line));
+}
+.cf .cf-tile[aria-pressed="true"] {
+  border-color: var(--_accent);
+  border-left-color: var(--_tile, var(--_accent));
+  box-shadow: inset 0 0 0 1px var(--_accent);
+}
+.cf-tile span {
+  font-size: 0.8125rem;
+  color: var(--_muted);
+}
+.cf-tile strong {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.cf-tile small {
+  font-size: 0.8125rem;
+}
+.cf-tile[data-outcome="all"],
+.cf-tile[data-status="all"] {
+  --_tile: var(--_accent);
+}
+:is(.cf-tile, .cf-badge, .cf-dot)[data-outcome="on-time"],
+:is(.cf-tile, .cf-dot)[data-status="ok"] {
+  --_tile: var(--_good);
+}
+:is(.cf-tile, .cf-badge, .cf-dot)[data-outcome="late"],
+:is(.cf-tile, .cf-dot)[data-status="watch"] {
+  --_tile: var(--_warn);
+}
+:is(.cf-tile, .cf-badge)[data-outcome="pushed"] {
+  --_tile: var(--_info);
+}
+:is(.cf-tile, .cf-badge, .cf-dot)[data-outcome="overdue"],
+:is(.cf-tile, .cf-dot)[data-status="attention"] {
+  --_tile: var(--_bad);
+}
+.cf .cf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--_tile, currentColor) 13%, transparent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cf-badge::before {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--_tile, var(--_muted));
+  content: "";
+}
+.cf-badge[data-outcome="cancelled"] {
+  color: var(--_muted);
+  text-decoration: line-through;
+}
+.cf-commitment-table tr[data-outcome="cancelled"] :is(th, td):not(:last-child) {
+  color: var(--_muted);
+}
+.cf .cf-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--_tile, var(--_line));
+}
+.cf-client-table tbody th {
+  min-width: 15rem;
+}
+.cf-client-table .cf-client-name {
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-color: var(--_line);
+  text-underline-offset: 0.2em;
+}
+.cf-client-table .cf-client-name:hover {
+  text-decoration-color: currentColor;
+}
+.cf-client-table tbody th .cf-note {
+  font-weight: 400;
+  margin-left: 1.125rem;
+}
+.cf-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem !important;
+}
+.cf-facts dt {
+  font-size: 0.8125rem;
+  color: var(--_muted);
+}
+.cf-facts dd {
+  font-weight: 600;
+}
+.cf .cf-timeline {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0 0 0 1.25rem;
+  border-left: 2px solid var(--_line);
+  list-style: none;
+}
+.cf-timeline li {
+  position: relative;
+}
+.cf-timeline li::before {
+  position: absolute;
+  top: 0.4em;
+  left: calc(-1.25rem - 6px);
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--_surface);
+  border-radius: 50%;
+  background: var(--_accent);
+  content: "";
+}
+.cf-choices {
+  display: grid;
+  gap: 0.5rem;
+  border: 0;
+  padding: 0;
+}
+.cf-choices legend {
+  margin-bottom: 0.375rem;
+  font-size: 0.875rem;
+}
+.cf .cf-choices .cf-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.cf .cf-choices .cf-check input.cf-input {
+  width: auto;
+  min-height: 2rem;
+}
+
+/* Side list of clients */
+.cf-nav {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: 0.75rem;
+  min-height: 0;
+}
+.cf-nav .cf-nav-all {
+  color: inherit;
+  font-weight: 600;
+}
+.cf-nav ul {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -0.5rem;
+}
+.cf-nav li a {
+  display: flex;
+  align-items: center;
+  padding: 0.4375rem 0.5rem;
+  border-radius: var(--_radius);
+  color: inherit;
+  text-decoration: none;
+}
+.cf-nav li a:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.cf-nav li a[aria-current="page"] {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-weight: 650;
+}
+.cf-nav li a span:not(.cf-dot) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 60rem) {
+  .cf-commitments .cf-filters,
+  .cf-portfolio .cf-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 40rem) {
+  .cf-segment {
+    overflow-x: auto;
+  }
+  .cf .cf-segment button {
+    flex: none;
+  }
+  .cf-tiles {
+    grid-template-columns: 1fr 1fr;
+  }
+}

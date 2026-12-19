@@ -1,0 +1,20 @@
+{
+  "name": "@erp/manufacturing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bills of materials and manufacturing orders: planned vs consumed materials, wastage, stages and shortages.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

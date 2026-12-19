@@ -1,0 +1,20 @@
+{
+  "name": "@erp/leads",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sales leads, lead temperature, follow-ups and the lead funnel.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

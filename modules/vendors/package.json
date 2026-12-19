@@ -1,0 +1,20 @@
+{
+  "name": "@erp/vendors",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vendors (suppliers) with bank, tax and payment-term details, and a party directory.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

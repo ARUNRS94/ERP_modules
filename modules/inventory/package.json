@@ -1,0 +1,20 @@
+{
+  "name": "@erp/inventory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stock by location: ledger, weighted-average cost, adjustments, transfers, stock counts and low-stock alerts.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

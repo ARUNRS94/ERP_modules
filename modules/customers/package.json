@@ -1,0 +1,20 @@
+{
+  "name": "@erp/customers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Customers with sites/locations, codes and a party directory for documents.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

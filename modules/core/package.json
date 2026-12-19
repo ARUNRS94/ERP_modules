@@ -1,0 +1,14 @@
+{
+  "name": "@erp/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared kernel for the ERP modules: database access, numbering, audit log, line maths, migrations and HTTP routing.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src", "README.md"],
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@erp/invoicing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tax invoices from orders (partial invoicing) or direct, with GST split, advance adjustment and cancel/re-issue.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "@erp/quotations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Quotations with revisions, approval statuses, customer PO attachment and revision diffs.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

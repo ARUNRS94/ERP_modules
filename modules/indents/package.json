@@ -1,0 +1,20 @@
+{
+  "name": "@erp/indents",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Material requests (indents) with a configurable approval chain and fulfilment tracking.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

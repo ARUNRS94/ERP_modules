@@ -1,0 +1,20 @@
+{
+  "name": "@erp/payments",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Money in and out against any document (orders, invoices, POs, bills) or on account, with duplicate checks and voids.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

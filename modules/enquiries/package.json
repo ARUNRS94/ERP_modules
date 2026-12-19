@@ -1,0 +1,20 @@
+{
+  "name": "@erp/enquiries",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Customer enquiries (new order, AMC, service) with items, a comment thread and lead status.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

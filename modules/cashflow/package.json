@@ -1,0 +1,18 @@
+{
+  "name": "@erp/cashflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Embeddable cash flow planner: planned and actual income and expenses by week and month (from the cashflow app).",
+  "exports": {
+    ".": "./src/ui/index.ts",
+    "./server": "./src/server.ts",
+    "./erp": "./src/erp.ts",
+    "./migrate": "./migrate.mjs",
+    "./styles.css": "./src/ui/cashflow.css"
+  },
+  "files": ["src", "migrations", "migrate.mjs", "README.md"],
+  "dependencies": { "@erp/core": "*" },
+  "peerDependencies": { "pg": ">=8", "react": ">=19", "zod": ">=4" },
+  "peerDependenciesMeta": { "pg": { "optional": true } }
+}

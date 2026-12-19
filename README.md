@@ -1,0 +1,81 @@
+# ERP modules
+
+Reusable ERP building blocks, taken from our apps (t3test, magu, project_cost_tracker, cashflow, Freshmakers, purplerings) and rebuilt as generic modules. Each module lives in its own folder under `modules/`, is its own npm workspace package (`@erp/<name>`), and can be used alone or with the others.
+
+```
+npm install
+npm test            # every module's tests, on an in-memory Postgres (PGlite)
+npm run typecheck
+```
+
+## Modules
+
+| Module | What it does | Taken from |
+| --- | --- | --- |
+| [core](modules/core) | Database helpers, errors, money and GST maths, document numbering, audit log, migrations, HTTP handler, permissions, ports | t3test, magu, cashflow |
+| [access](modules/access) | Roles, permission sets, role assignment, request context | t3test, Freshmakers |
+| [customers](modules/customers) | Customers and their sites | t3test, magu |
+| [vendors](modules/vendors) | Vendors with bank/UPI details, categories, rating | t3test, project_cost_tracker |
+| [catalog](modules/catalog) | Items, categories, units, tax codes, variant attributes, price lists | magu, t3test, project_cost_tracker |
+| [leads](modules/leads) | Leads, follow-ups, funnel | purplerings |
+| [enquiries](modules/enquiries) | Configurable enquiry types (new order, AMC, service), items, comments | t3test |
+| [quotations](modules/quotations) | Quotations with revisions (-R1), costs/margins, customer PO attachment | t3test |
+| [sales-orders](modules/sales-orders) | Orders with a configurable status flow, advances, production and delivery tracking, service orders | magu, t3test |
+| [invoicing](modules/invoicing) | GST invoices from orders (partial), direct invoices, advance applied, cancel and re-issue, aging | t3test, magu |
+| [payments](modules/payments) | Receipts and payouts against any document, voids, duplicate checks, party ledger | t3test, magu |
+| [purchasing](modules/purchasing) | Purchase orders with approval, goods receipts (GRN) with damage, vendor balances | t3test, purplerings |
+| [expenses](modules/expenses) | Expenses and vendor bills with approval, PO linking, summaries | project_cost_tracker, purplerings, magu |
+| [inventory](modules/inventory) | Locations, moving-average stock, ledger, transfers, adjustments, counts, reorder levels | magu, Freshmakers |
+| [manufacturing](modules/manufacturing) | BOMs, manufacturing orders with stages, material use from stock, output to orders | magu |
+| [indents](modules/indents) | Material requests with a role-based approval chain and partial fulfilment | Freshmakers |
+| [projects](modules/projects) | Projects, budgets by cost head, tasks, committed/actual/forecast cost, margin, portfolio | project_cost_tracker, purplerings |
+| [cashflow](modules/cashflow) | Cash flow planner (weekly/monthly plan vs actual) with its own React UI | cashflow |
+
+## How the modules fit together
+
+- **Plain Postgres, any driver.** A service takes a `pg` Pool (or anything with `query` and `connect`). Every table is prefixed by its module (`so_orders`, `pu_receipts`…) and scoped by `workspace_id`, so one database can hold many companies.
+- **No module reads another's tables.** Modules connect through small interfaces in `@erp/core` (*ports*). For example, sales orders ask a `PaidLookup` how much is paid, and payments ask a `PayableSource` what a document is worth. The module that owns the data provides the implementation (`payments.paidLookup()`, `orders.payable()`). A host app with its own tables can write one instead.
+- **Documents keep a snapshot.** An order stores the customer's name and address as they were when it was made, so later edits don't rewrite history.
+- **Rules live in the service, not the UI.** Status flows, approval, "not more than is due", and "only drafts can be edited" are all enforced in the transaction that makes the change, with row locks, and every change is written to the audit log.
+- **One HTTP handler.** Each module exports `xRoutes(service)`. `createHandler` mounts them under one path, checks permissions, validates input and turns errors into JSON messages people can act on. It uses the standard `Request`/`Response`, so it runs in Next.js, Remix, Hono, SvelteKit or plain Node.
+
+```
+leads → enquiries → quotations → sales-orders → invoicing
+                                     │    ▲          │
+                                     │    └ payments ┘ (receipts against orders and invoices)
+                                     ▼
+                               manufacturing ──► inventory ◄── purchasing ◄── indents
+                                                                  │   ▲
+                                                     projects ◄───┤   └ payments (payouts)
+                                                                  └── expenses
+```
+
+## Using it in an app
+
+[examples/erp.ts](examples/erp.ts) wires every module together. The typecheck covers it, and [examples/erp.test.ts](examples/erp.test.ts) runs it from end to end over HTTP. To use it in a Next.js app:
+
+1. Add the packages (copy the folders, use a git submodule, or publish them) and list them in `transpilePackages`, because they ship TypeScript source.
+2. Run migrations on deploy: `migrate(client, [core, customers, …])` creates any missing tables in dependency order. It is safe to run concurrently.
+3. Create the services you need and pass the ports between them, as `examples/erp.ts` does.
+4. Mount the handler:
+
+```ts
+// app/api/erp/[...path]/route.ts
+import { erp } from "@/lib/erp";
+export const GET = erp.handler, POST = erp.handler, PUT = erp.handler, PATCH = erp.handler, DELETE = erp.handler;
+```
+
+`getContext` must come from your session (never from the URL or body). `access.contextFor({ workspaceId, userId })` turns a signed-in user into the permissions the routes check. Writes must be sent as `application/json` (send `{}` for actions without data), which also blocks forged cross-site form posts.
+
+Server code can call services directly, e.g. `services.orders.create(ctx, input)`. Every method validates its input with zod.
+
+## Conventions
+
+- Money is stored as `numeric(14,2)` and handled with the helpers in `core/money` (`round2`, `priceLine`, `splitTax`). Quantities use `numeric(14,3)`.
+- Dates are `date` columns, read back as `YYYY-MM-DD` text, and "today" uses the context's time zone.
+- Document numbers come from patterns such as `INV-{seq:5}` or `T3T/{fy}/{seq:4}`. Each workspace can change them at `PUT /core/number-formats/:key`, and counters reset per period when the pattern includes a period.
+- Errors are `ErpError(status, message, field?)`. Messages are written for the person using the app.
+
+## Not extracted yet
+
+These modules cover data and rules only. The apps' screens, PDF layouts (quotations, invoices, POs), emails, Excel import/export and report pages stay in the apps for now; cashflow is the exception and brings its own UI. These would be good next steps.
