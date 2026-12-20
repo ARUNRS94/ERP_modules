@@ -1,0 +1,524 @@
+/*
+ * Plain-language guides for each module: what it is for, where it sits in the business, what each
+ * status means and how a record moves on. Written for people who don't know the code or ERP jargon.
+ * guides.test.ts checks the statuses and moves against the modules' own lists and flows.
+ */
+
+export interface Move {
+  /** The status it moves to. */
+  to: string;
+  /** What makes it move, in plain words. */
+  how: string;
+}
+
+export interface StatusInfo {
+  key: string;
+  label: string;
+  meaning: string;
+  next: Move[];
+  /** On the usual path from start to finish (shown in order at the top). */
+  main?: boolean;
+}
+
+export interface Link {
+  module: string;
+  why: string;
+}
+
+export interface Guide {
+  module: string;
+  /** What it is for, for someone who has never used an ERP. */
+  plain: string;
+  /** Who uses it day to day. */
+  who: string;
+  before: Link[];
+  after: Link[];
+  /** What a record is called here, e.g. "an order". */
+  record?: string;
+  statuses?: StatusInfo[];
+  actions: { name: string; meaning: string }[];
+  rules: string[];
+  terms?: { term: string; meaning: string }[];
+}
+
+const GST = [
+  { term: "GST", meaning: "Goods and Services Tax, added to the price. Within your own state it is split into CGST and SGST; to another state it is charged as IGST." },
+  { term: "CGST / SGST / IGST", meaning: "Central and State GST (half each) for a buyer in your state; Integrated GST (the full rate) for a buyer in another state." },
+];
+
+export const GUIDES: Guide[] = [
+  {
+    module: "leads",
+    plain: "A lead is someone who might buy from you: a call, an Instagram message, a walk-in. This module keeps the list of them, reminds you to follow up, and shows how many turn into customers.",
+    who: "Sales people and the owner.",
+    before: [{ module: "customers", why: "An existing customer can be linked to a new lead." }],
+    after: [{ module: "enquiries", why: "When the lead asks for something specific, record it as an enquiry." }],
+    record: "a lead",
+    statuses: [
+      { key: "new", label: "New", meaning: "Just came in. Nobody has spoken to them yet.", main: true, next: [{ to: "contacted", how: "Complete a follow-up (a call, visit or message), or move it by hand." }, { to: "lost", how: "Mark it lost, with a reason." }] },
+      { key: "contacted", label: "Contacted", meaning: "You have spoken to them at least once.", main: true, next: [{ to: "qualified", how: "Record their first enquiry, or move it by hand." }, { to: "lost", how: "Mark it lost, with a reason." }] },
+      { key: "qualified", label: "Qualified", meaning: "They have a real need you can quote for.", main: true, next: [{ to: "proposal", how: "Move it by hand when you have sent a proposal." }, { to: "won", how: "One of their enquiries becomes an order." }, { to: "lost", how: "All their enquiries are lost or cancelled, or you mark it lost." }] },
+      { key: "proposal", label: "Proposal", meaning: "You have sent them a price and are waiting for an answer.", main: true, next: [{ to: "won", how: "One of their enquiries becomes an order." }, { to: "lost", how: "All their enquiries are lost or cancelled, or you mark it lost." }] },
+      { key: "won", label: "Won", meaning: "They placed an order. This is final.", main: true, next: [] },
+      { key: "lost", label: "Lost", meaning: "They went elsewhere or stopped responding. The reason is kept.", next: [{ to: "contacted", how: "Re-open it by moving it back to contacted (or re-open one of its enquiries)." }] },
+    ],
+    actions: [
+      { name: "Add a lead", meaning: "Name, phone, where they came from (Instagram, referral…), and how much it might be worth." },
+      { name: "Plan a follow-up", meaning: "A call, visit or message on a date. Due follow-ups show up as a to-do list." },
+      { name: "Mark it hot, warm or cold", meaning: "How likely they are to buy, so you call the hot ones first." },
+      { name: "See the funnel", meaning: "How many leads are at each stage, where they came from, and how many you win." },
+    ],
+    rules: ["A lost lead needs a reason.", "A won lead can't change status.", "A lost lead can only be re-opened to contacted."],
+    terms: [{ term: "Funnel", meaning: "The count of leads at each stage, from new to won. It shows where you lose people." }],
+  },
+  {
+    module: "enquiries",
+    plain: "An enquiry is a specific request from a lead: “decorate our reception on 14 Feb at the Leela, about 400 guests, budget ₹2.5 lakh”. One lead can have several (reception, mehendi, sangeet), and each gets a number based on the lead's.",
+    who: "Sales people who meet clients and prepare quotations.",
+    before: [
+      { module: "leads", why: "Every enquiry belongs to a lead (or directly to a customer)." },
+      { module: "customers", why: "Needed later to make an order." },
+    ],
+    after: [{ module: "quotations", why: "You price the enquiry in a quotation." }],
+    record: "an enquiry",
+    statuses: [
+      { key: "ongoing", label: "Ongoing", meaning: "You are talking to the client and preparing a price.", main: true, next: [{ to: "quoted", how: "A quotation for it is sent." }, { to: "on_hold", how: "Put it on hold (the client asked you to wait)." }, { to: "converted", how: "An order is made from its quotation." }, { to: "lost", how: "Mark it lost, with a reason." }, { to: "cancelled", how: "Cancel it (the client called the event off)." }] },
+      { key: "quoted", label: "Quoted", meaning: "The client has a price and you are waiting or negotiating.", main: true, next: [{ to: "on_hold", how: "Put it on hold." }, { to: "converted", how: "An order is made from its quotation." }, { to: "lost", how: "Mark it lost, with a reason." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "converted", label: "Converted", meaning: "It became an order. Its lead is marked won.", main: true, next: [] },
+      { key: "on_hold", label: "On hold", meaning: "Paused, for example until the client fixes the date.", next: [{ to: "quoted", how: "A quotation for it is sent." }, { to: "converted", how: "An order is made from its quotation." }, { to: "ongoing", how: "Re-open it." }, { to: "lost", how: "Mark it lost." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "lost", label: "Lost", meaning: "The client chose someone else (the reason is kept). Its open quotation revisions are rejected.", next: [{ to: "ongoing", how: "Re-open it (needs the re-open permission)." }] },
+      { key: "cancelled", label: "Cancelled", meaning: "The client called it off, so nobody won it.", next: [{ to: "ongoing", how: "Re-open it." }] },
+    ],
+    actions: [
+      { name: "Record an enquiry", meaning: "Event type, date (or “tentative”), venue, guests, budget, what they want (stage, flowers, lights…) and how serious they seem." },
+      { name: "Put on hold, lose, cancel or re-open", meaning: "Keep the list honest; lost ones keep the reason for later analysis." },
+      { name: "See the summary", meaning: "Enquiries by type, with how many were won and lost." },
+    ],
+    rules: [
+      "Numbered from the lead: lead L-00001 gives enquiries E-00001-1, E-00001-2…",
+      "The first enquiry moves its lead to qualified; a converted one makes the lead won.",
+      "When every enquiry of a lead is lost or cancelled, the lead is lost too.",
+      "A converted enquiry can't be lost: cancel the order instead.",
+      "Only open enquiries (ongoing, quoted, on hold) can be changed.",
+    ],
+    terms: [{ term: "Seriousness (S25–S100)", meaning: "Your guess of how likely the client is to book: 25%, 50%, 75% or 100%." }],
+  },
+  {
+    module: "quotations",
+    plain: "A quotation is the price you send for an enquiry, item by item. When the client negotiates you don't overwrite it: you make a new revision (Rev 1, Rev 2…), so you can always see what was offered and what changed.",
+    who: "Sales people, and the owner who checks margins.",
+    before: [
+      { module: "enquiries", why: "Each quotation prices one enquiry and shares its number." },
+      { module: "catalog", why: "Items and rates can come from the catalog." },
+    ],
+    after: [{ module: "sales-orders", why: "When the client agrees, the accepted revision becomes an order." }],
+    record: "a revision (Rev 0, Rev 1…)",
+    statuses: [
+      { key: "draft", label: "Draft", meaning: "Being prepared. Only a draft can be edited, and there is only one at a time.", main: true, next: [{ to: "sent", how: "Send it to the client." }, { to: "accepted", how: "Make the order straight from the draft." }, { to: "rejected", how: "The enquiry is lost or cancelled." }] },
+      { key: "sent", label: "Sent", meaning: "With the client. It is locked: to change anything, start the next revision.", main: true, next: [{ to: "accepted", how: "The order is made from this revision." }, { to: "superseded", how: "A newer revision is sent, or another revision is accepted." }, { to: "rejected", how: "The enquiry is lost or cancelled." }] },
+      { key: "accepted", label: "Accepted", meaning: "The client agreed to this revision and the order was made from it.", main: true, next: [] },
+      { key: "superseded", label: "Superseded", meaning: "Replaced by a newer revision. Kept to show how the price changed.", next: [] },
+      { key: "rejected", label: "Rejected", meaning: "The enquiry was lost or cancelled while this revision was open.", next: [] },
+    ],
+    actions: [
+      { name: "Start the quotation", meaning: "Opens Rev 0 for an enquiry, with today's date and a validity period." },
+      { name: "Fill in items", meaning: "Grouped by aspect (Stage, Flowers…): item, size, quantity, rate, and your own cost for the margin." },
+      { name: "Send", meaning: "Locks the revision and marks the enquiry quoted." },
+      { name: "Revise", meaning: "Copies the latest revision into a new draft with a note of why (e.g. “client cut the flower budget”)." },
+      { name: "Compare revisions", meaning: "Shows what was added, removed or changed and how the total moved." },
+      { name: "Negotiation report", meaning: "How much the first price dropped by the time the client agreed." },
+    ],
+    rules: [
+      "Sent revisions can't be edited.",
+      "Only one draft at a time.",
+      "The discount can't be more than the total of the items.",
+      "People without the cost permission don't see your costs or margins.",
+      "To make an order, the client must be linked to a customer record.",
+    ],
+    terms: [
+      { term: "Revision", meaning: "One version of the price. Rev 0 is the first; each change makes the next." },
+      { term: "Margin", meaning: "The price after discount minus your own cost: what you keep." },
+      ...GST,
+    ],
+  },
+  {
+    module: "sales-orders",
+    plain: "An order is what the client has agreed to buy. This module follows it from the moment it is booked, through the advance payment and production, until it is delivered.",
+    who: "Sales, production and dispatch teams.",
+    before: [
+      { module: "quotations", why: "An order is usually made from an accepted quotation." },
+      { module: "customers", why: "Every order is for a customer." },
+    ],
+    after: [
+      { module: "manufacturing", why: "Plan production for what was ordered." },
+      { module: "invoicing", why: "Bill the client for what was ordered." },
+      { module: "payments", why: "Record the advance and the balance." },
+    ],
+    record: "an order",
+    statuses: [
+      { key: "order_received", label: "Order received", meaning: "Booked, nothing done yet.", main: true, next: [{ to: "advance_pending", how: "Move it while you wait for the advance." }, { to: "confirmed", how: "Confirm it, or record the first payment (it confirms itself)." }, { to: "cancelled", how: "Cancel it (only with no payments), with a reason." }] },
+      { key: "advance_pending", label: "Advance pending", meaning: "Waiting for the client's advance before starting.", next: [{ to: "confirmed", how: "Record the advance, or confirm it by hand." }, { to: "cancelled", how: "Cancel it (only with no payments)." }] },
+      { key: "confirmed", label: "Confirmed", meaning: "Go-ahead given. Items and prices can still be changed until work starts.", main: true, next: [{ to: "in_production", how: "Start making it." }, { to: "ready_for_dispatch", how: "It's in stock, so it's ready to send." }, { to: "delivered", how: "Deliver it straight away." }, { to: "cancelled", how: "Cancel it (only with no payments)." }] },
+      { key: "in_production", label: "In production", meaning: "Being made. The order can't be edited any more.", main: true, next: [{ to: "production_done", how: "Everything is made." }, { to: "ready_for_dispatch", how: "Packed and ready." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "production_done", label: "Production done", meaning: "Everything is made.", main: true, next: [{ to: "ready_for_dispatch", how: "Packed and ready to send." }, { to: "delivered", how: "Deliver it." }] },
+      { key: "ready_for_dispatch", label: "Ready for dispatch", meaning: "Packed and waiting for transport.", main: true, next: [{ to: "delivered", how: "Record the delivery." }] },
+      { key: "delivered", label: "Delivered", meaning: "The client has everything.", main: true, next: [{ to: "closed", how: "Close it once it is billed and paid." }] },
+      { key: "closed", label: "Closed", meaning: "Finished. Nothing more to do.", main: true, next: [] },
+      { key: "cancelled", label: "Cancelled", meaning: "Called off. The reason is kept.", next: [] },
+    ],
+    actions: [
+      { name: "Take an order", meaning: "Directly, or from a quotation revision (quantities and prices can be adjusted)." },
+      { name: "Record finished units", meaning: "How many of each item production has made." },
+      { name: "Record deliveries", meaning: "All at once or in parts; the order becomes delivered when everything has gone." },
+      { name: "Raise a service order", meaning: "A repair or complaint on an earlier order. It gets that order's number with an S (SO-00012S), and is free unless you add prices." },
+    ],
+    rules: [
+      "An order can only move along the allowed steps (you can't deliver an unconfirmed order).",
+      "It can be edited only until production starts, and never below what is made or billed.",
+      "You can't deliver more than was ordered.",
+      "An order with payments can't be cancelled.",
+    ],
+    terms: [{ term: "Advance", meaning: "Part of the price paid before work starts." }, ...GST],
+  },
+  {
+    module: "invoicing",
+    plain: "An invoice is the bill you give the client, with GST worked out. You can bill an order all at once or in parts, and any advance already paid is taken off what is due.",
+    who: "Accounts.",
+    before: [
+      { module: "sales-orders", why: "Most invoices bill an order." },
+      { module: "customers", why: "A direct invoice (e.g. a design fee) is for a customer." },
+    ],
+    after: [{ module: "payments", why: "Record what the client pays against the invoice." }],
+    record: "an invoice",
+    statuses: [
+      { key: "issued", label: "Issued", meaning: "A valid bill. What is still due falls as payments come in.", main: true, next: [{ to: "cancelled", how: "Cancel it with a reason (only if nothing has been paid against it)." }] },
+      { key: "cancelled", label: "Cancelled", meaning: "Withdrawn. Its number is kept so there are no gaps; issue a new one instead.", next: [] },
+    ],
+    actions: [
+      { name: "Preview", meaning: "See what can still be billed on an order." },
+      { name: "Bill an order", meaning: "All of it, or some quantities now and the rest later." },
+      { name: "Direct invoice", meaning: "A bill not tied to an order, such as a consultation fee." },
+      { name: "Ageing", meaning: "Who owes you how much, and how overdue: not yet due, 1–30, 31–60, 61–90 or more than 90 days." },
+    ],
+    rules: [
+      "Invoices are never edited: cancel and issue a new one.",
+      "You can't bill more than was ordered.",
+      "A paid invoice can't be cancelled.",
+      "GST is split into CGST and SGST in your state, IGST outside it.",
+    ],
+    terms: [...GST, { term: "Ageing", meaning: "Unpaid bills grouped by how many days overdue they are." }],
+  },
+  {
+    module: "payments",
+    plain: "Money in and money out: what clients pay you (receipts) and what you pay vendors and others (payouts). Each payment can be linked to the bill or order it settles, and the module stops you recording more than is due.",
+    who: "Accounts and the owner.",
+    before: [
+      { module: "invoicing", why: "Receipts settle invoices." },
+      { module: "sales-orders", why: "Advances are paid against orders." },
+      { module: "purchasing", why: "Payouts settle purchase orders." },
+      { module: "expenses", why: "Payouts settle approved expenses." },
+    ],
+    after: [{ module: "cashflow", why: "Actual money in and out feeds the cash flow plan." }],
+    record: "a payment",
+    statuses: [
+      { key: "recorded", label: "Recorded", meaning: "The money moved. It counts against the bill it settles.", main: true, next: [{ to: "voided", how: "Void it with a reason (for example the cheque bounced)." }] },
+      { key: "voided", label: "Voided", meaning: "Reversed. It stays on record but no longer counts.", next: [] },
+    ],
+    actions: [
+      { name: "Record a receipt", meaning: "Money from a client: amount, how it was paid (cash, UPI, bank…) and the reference." },
+      { name: "Record a payout", meaning: "Money to a vendor or anyone else." },
+      { name: "Ledger", meaning: "Every payment in a period, with running totals." },
+    ],
+    rules: ["You can't record more than is still due on a bill.", "The same reference twice, or the same payee, amount and date, is flagged as a likely duplicate.", "Payments are voided, never deleted."],
+    terms: [{ term: "Receipt / payout", meaning: "Money coming in / going out." }, { term: "Void", meaning: "Cancel a payment while keeping it on record." }],
+  },
+  {
+    module: "purchasing",
+    plain: "A purchase order (PO) is what you send a vendor to buy materials or a service. It is approved before it goes out, and when goods arrive you record what came and what was damaged.",
+    who: "Purchase team, the approver (owner or manager), and stores.",
+    before: [
+      { module: "vendors", why: "Every PO is to a vendor." },
+      { module: "projects", why: "A PO can be charged to a project and cost head." },
+    ],
+    after: [
+      { module: "inventory", why: "Goods received go into stock." },
+      { module: "payments", why: "Pay the vendor against the PO." },
+      { module: "expenses", why: "The vendor's bill can be linked to the PO." },
+    ],
+    record: "a PO",
+    statuses: [
+      { key: "draft", label: "Draft", meaning: "Being prepared. It can be edited freely.", main: true, next: [{ to: "pending_approval", how: "Submit it for approval." }, { to: "approved", how: "Approve it directly (if you can approve)." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "pending_approval", label: "Waiting for approval", meaning: "Submitted; an approver has to check it.", main: true, next: [{ to: "approved", how: "The approver approves it." }, { to: "draft", how: "The approver sends it back for changes, with a reason." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "approved", label: "Approved", meaning: "Cleared to buy. It now counts as money you have committed.", main: true, next: [{ to: "sent", how: "Mark it sent to the vendor." }, { to: "partially_received", how: "Some goods arrive." }, { to: "received", how: "Everything arrives." }, { to: "cancelled", how: "Cancel it (only if nothing has arrived)." }] },
+      { key: "sent", label: "Sent to vendor", meaning: "The vendor has the order.", main: true, next: [{ to: "partially_received", how: "Some goods arrive." }, { to: "received", how: "Everything arrives." }, { to: "cancelled", how: "Cancel it (only if nothing has arrived)." }] },
+      { key: "partially_received", label: "Partly received", meaning: "Some goods have arrived; the rest is still expected.", next: [{ to: "received", how: "The rest arrives." }, { to: "closed", how: "Close it: the rest won't come." }] },
+      { key: "received", label: "Received", meaning: "Everything ordered has arrived.", main: true, next: [{ to: "closed", how: "Close it once it is paid." }] },
+      { key: "closed", label: "Closed", meaning: "Finished.", main: true, next: [] },
+      { key: "cancelled", label: "Cancelled", meaning: "Called off before anything arrived.", next: [] },
+    ],
+    actions: [
+      { name: "Raise a PO", meaning: "Vendor, items, quantities, rates and GST." },
+      { name: "Submit, approve or send back", meaning: "The approval step before money is committed." },
+      { name: "Receive goods (GRN)", meaning: "What arrived and how much was damaged. Good items go into stock." },
+      { name: "Vendor balances", meaning: "What each vendor has been ordered, received and paid, and what you still owe." },
+      { name: "Duplicate", meaning: "Copy a PO into a new draft for a repeat order." },
+    ],
+    rules: [
+      "Goods can only be received on an approved PO.",
+      "Damaged items don't go into stock.",
+      "You can't receive more than was ordered (unless allowed).",
+      "A PO with goods received can't be cancelled, only closed.",
+    ],
+    terms: [{ term: "PO", meaning: "Purchase order: your written order to a vendor." }, { term: "GRN", meaning: "Goods receipt note: the record of what actually arrived." }, ...GST],
+  },
+  {
+    module: "expenses",
+    plain: "Day-to-day spending that isn't a purchase order: travel, a tea bill, an electrician's charge, a vendor's bill. Someone other than the person who spent checks and approves it before it is paid.",
+    who: "Everyone who spends; a manager approves.",
+    before: [
+      { module: "vendors", why: "A bill can be from a known vendor." },
+      { module: "purchasing", why: "A vendor's bill can be linked to its PO so it isn't counted twice." },
+      { module: "projects", why: "An expense can be charged to a project and cost head." },
+    ],
+    after: [
+      { module: "payments", why: "Approved expenses are paid." },
+      { module: "projects", why: "Approved expenses count as the project's actual cost." },
+    ],
+    record: "an expense",
+    statuses: [
+      { key: "submitted", label: "Submitted", meaning: "Recorded and waiting for someone to review it.", main: true, next: [{ to: "approved", how: "A reviewer (not the person who recorded it) approves it." }, { to: "rejected", how: "The reviewer rejects it, with a reason." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "approved", label: "Approved", meaning: "Accepted. It can be paid and counts as spent.", main: true, next: [{ to: "cancelled", how: "Cancel it with a reason." }] },
+      { key: "rejected", label: "Rejected", meaning: "Not accepted, for example no bill attached.", next: [{ to: "submitted", how: "Fix it and submit it again." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "cancelled", label: "Cancelled", meaning: "Withdrawn.", next: [] },
+    ],
+    actions: [
+      { name: "Record a spend", meaning: "Who was paid, what for, and the lines with amounts and GST." },
+      { name: "Approve or reject", meaning: "The review step." },
+      { name: "Summary", meaning: "Spending by category, project or period." },
+    ],
+    rules: [
+      "You can't approve an expense you recorded yourself.",
+      "Small amounts can be set to approve themselves.",
+      "The same bill number from the same vendor is flagged as a duplicate.",
+    ],
+  },
+  {
+    module: "inventory",
+    plain: "Your stock: how much of each item you have in each store or site, and what it is worth. Every movement in or out is recorded, so you can always see why the number is what it is.",
+    who: "Stores and purchase teams.",
+    before: [
+      { module: "purchasing", why: "Goods received on a PO come into stock." },
+      { module: "catalog", why: "The items being stocked." },
+    ],
+    after: [
+      { module: "manufacturing", why: "Production uses materials from stock and puts finished goods back." },
+      { module: "indents", why: "Sites and kitchens ask stores for items." },
+    ],
+    actions: [
+      { name: "Receive", meaning: "Items come in at a cost. The average cost per unit is updated." },
+      { name: "Issue", meaning: "Items go out for a job." },
+      { name: "Transfer", meaning: "Move items from one store to another." },
+      { name: "Adjust", meaning: "Correct the count (broken, lost, found), with a reason." },
+      { name: "Count", meaning: "Enter what you physically counted; the difference is adjusted for you." },
+      { name: "Reorder level", meaning: "The level below which an item shows as running low." },
+      { name: "Ledger and value", meaning: "Every movement of an item, and the value of everything in stock." },
+    ],
+    rules: ["You can't issue more than is in stock.", "Every adjustment needs a reason.", "Nothing is edited after the fact: corrections are new movements."],
+    terms: [{ term: "Moving average cost", meaning: "The average price paid per unit, updated each time new stock arrives at a different price." }, { term: "Reorder level", meaning: "The minimum you want to keep; below it, it's time to buy more." }],
+  },
+  {
+    module: "manufacturing",
+    plain: "Making things: what goes into each product (its recipe), production orders for what was ordered, the materials used, and the finished items going into stock.",
+    who: "The production manager and workshop.",
+    before: [
+      { module: "sales-orders", why: "Production is planned for confirmed orders." },
+      { module: "catalog", why: "Products and materials." },
+      { module: "inventory", why: "Materials are taken from stock." },
+    ],
+    after: [
+      { module: "inventory", why: "Finished items go into stock." },
+      { module: "sales-orders", why: "The order shows how many units are finished." },
+    ],
+    record: "a production order",
+    statuses: [
+      { key: "planned", label: "Planned", meaning: "Created with the materials needed; work hasn't started. The plan can still change.", main: true, next: [{ to: "in_progress", how: "Start it, or record the first material used." }, { to: "cancelled", how: "Cancel it with a reason." }] },
+      { key: "in_progress", label: "In progress", meaning: "Being made. It moves through the workshop stages (carpentry, finishing, packing).", main: true, next: [{ to: "completed", how: "Record that every item is finished." }, { to: "cancelled", how: "Cancel it with a reason." }] },
+      { key: "completed", label: "Completed", meaning: "Everything is made and in stock.", main: true, next: [] },
+      { key: "cancelled", label: "Cancelled", meaning: "Stopped.", next: [] },
+    ],
+    actions: [
+      { name: "Bill of materials", meaning: "What one unit needs, e.g. a crib needs 4.5 cft of teak and 0.75 l of polish." },
+      { name: "Plan production for an order", meaning: "Works out the materials needed from the recipe." },
+      { name: "Use materials", meaning: "Takes them out of stock." },
+      { name: "Record finished items", meaning: "Puts them into stock and onto the order." },
+      { name: "Board", meaning: "How many production orders are at each stage." },
+    ],
+    rules: ["You can't use more material than is in stock.", "An order can have only one production order.", "A product can't be one of its own materials."],
+    terms: [{ term: "BOM (bill of materials)", meaning: "The recipe: materials and quantities for one unit." }, { term: "Wastage", meaning: "Extra material allowed for offcuts and spills." }],
+  },
+  {
+    module: "indents",
+    plain: "An indent is a request for items from your own stores, like a site asking for 30 kg of rice. It goes up a chain of approvers, then stores issue it, all at once or in parts.",
+    who: "Sites, kitchens or departments that ask; managers who approve; stores who issue.",
+    before: [
+      { module: "access", why: "Approvers are decided by their roles." },
+      { module: "inventory", why: "Items are issued from stock." },
+    ],
+    after: [{ module: "inventory", why: "Issuing takes the items out of stock." }],
+    record: "an indent",
+    statuses: [
+      { key: "pending", label: "Waiting for approval", meaning: "Raised; each approver in the chain has to approve in turn.", main: true, next: [{ to: "approved", how: "The last approver approves (they can lower quantities)." }, { to: "sent_back", how: "An approver sends it back for changes." }, { to: "rejected", how: "An approver rejects it." }, { to: "cancelled", how: "The person who raised it cancels it." }] },
+      { key: "sent_back", label: "Sent back", meaning: "An approver asked for changes.", next: [{ to: "pending", how: "Change it and submit again; approval starts over." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "approved", label: "Approved", meaning: "Cleared; stores can issue it.", main: true, next: [{ to: "partially_fulfilled", how: "Stores issue part of it." }, { to: "fulfilled", how: "Stores issue everything." }, { to: "closed", how: "Close it: it isn't needed any more." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "partially_fulfilled", label: "Partly issued", meaning: "Some items given; the rest is still to come.", next: [{ to: "fulfilled", how: "Stores issue the rest." }, { to: "closed", how: "Close it: the rest isn't needed." }] },
+      { key: "fulfilled", label: "Issued", meaning: "Everything asked for has been given.", main: true, next: [] },
+      { key: "rejected", label: "Rejected", meaning: "Not approved.", next: [] },
+      { key: "closed", label: "Closed", meaning: "Ended before everything was issued.", next: [] },
+      { key: "cancelled", label: "Cancelled", meaning: "Withdrawn before anything was issued.", next: [] },
+    ],
+    actions: [
+      { name: "Raise an indent", meaning: "What is needed, how much, by when, and how urgent." },
+      { name: "Waiting for me", meaning: "The indents you have to approve now." },
+      { name: "Approve, send back or reject", meaning: "Each approver in the chain decides in turn." },
+      { name: "Issue", meaning: "Stores give the items, in parts if needed." },
+    ],
+    rules: ["Approvers act in order; an admin can approve at any level.", "Stores can't issue more than was approved, or more than is in stock.", "Once something is issued it can't be cancelled, only closed."],
+    terms: [{ term: "Indent", meaning: "An internal request for items from your own stores." }],
+  },
+  {
+    module: "projects",
+    plain: "A project is a job for a client, like fitting out a flat. You set a budget by cost head (carpentry, electrical…), and the module shows what is committed in POs, what is actually spent, and whether the job will make money.",
+    who: "Project managers and the owner.",
+    before: [{ module: "customers", why: "A project is usually for a customer." }],
+    after: [
+      { module: "purchasing", why: "POs charged to the project are its committed cost." },
+      { module: "expenses", why: "Approved expenses charged to it are its actual cost." },
+    ],
+    record: "a project",
+    statuses: [
+      { key: "planning", label: "Planning", meaning: "Being scoped and budgeted.", main: true, next: [{ to: "active", how: "Set it active when work starts." }, { to: "on_hold", how: "Pause it." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "active", label: "Active", meaning: "Work is going on.", main: true, next: [{ to: "on_hold", how: "Pause it." }, { to: "completed", how: "Set it completed when the job is done." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "on_hold", label: "On hold", meaning: "Paused, for example waiting for the client.", next: [{ to: "active", how: "Resume it." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "completed", label: "Completed", meaning: "The job is finished.", main: true, next: [] },
+      { key: "cancelled", label: "Cancelled", meaning: "Called off.", next: [] },
+    ],
+    actions: [
+      { name: "Budget by cost head", meaning: "How much you plan to spend on carpentry, electrical and so on." },
+      { name: "Cost against budget", meaning: "Committed (POs), actual (expenses and bills), forecast, and the margin on the contract value." },
+      { name: "Tasks", meaning: "The work to do, with progress weighted by size." },
+      { name: "Portfolio", meaning: "All projects side by side." },
+    ],
+    rules: ["Each cost head appears only once in a budget.", "A PO and its bill aren't counted twice in the forecast."],
+    terms: [
+      { term: "Cost head", meaning: "A category of cost within a job, like carpentry or electrical." },
+      { term: "Committed", meaning: "Money promised in approved POs, even if not paid yet." },
+      { term: "Forecast", meaning: "What the job is expected to cost in the end." },
+    ],
+  },
+  {
+    module: "customers",
+    plain: "Your list of clients, with their GST number, addresses, how long they get to pay, and the sites you work at for them.",
+    who: "Sales and accounts.",
+    before: [],
+    after: [
+      { module: "leads", why: "A lead can be linked to a customer." },
+      { module: "sales-orders", why: "Orders are for customers." },
+      { module: "invoicing", why: "Invoices are addressed to customers." },
+      { module: "projects", why: "Projects are for customers." },
+    ],
+    record: "a customer",
+    statuses: [
+      { key: "active", label: "Active", meaning: "Can be used on new documents.", main: true, next: [{ to: "inactive", how: "Mark them inactive." }] },
+      { key: "inactive", label: "Inactive", meaning: "Hidden from new documents; their history stays.", next: [{ to: "active", how: "Mark them active again." }] },
+    ],
+    actions: [
+      { name: "Add a customer", meaning: "Name, contact, GST number, billing and shipping address, state, payment terms and credit limit." },
+      { name: "Add sites", meaning: "Places you deliver to or work at for them." },
+    ],
+    rules: ["Each customer gets a code (CUST-00001).", "The state decides whether GST is CGST + SGST or IGST."],
+    terms: [{ term: "GSTIN", meaning: "The customer's GST registration number, printed on invoices." }, { term: "Payment terms", meaning: "How many days they have to pay a bill." }],
+  },
+  {
+    module: "vendors",
+    plain: "The people and companies you buy from, with their bank and UPI details so they can be paid, the categories they supply, and a rating.",
+    who: "Purchase team and accounts.",
+    before: [],
+    after: [
+      { module: "purchasing", why: "POs are sent to vendors." },
+      { module: "expenses", why: "Bills come from vendors." },
+    ],
+    record: "a vendor",
+    statuses: [
+      { key: "active", label: "Active", meaning: "Can be used on new POs.", main: true, next: [{ to: "inactive", how: "Mark them inactive." }] },
+      { key: "inactive", label: "Inactive", meaning: "Not used for new orders; history stays.", next: [{ to: "active", how: "Mark them active again." }] },
+    ],
+    actions: [
+      { name: "Add a vendor", meaning: "Name, contact, GST and PAN, bank account and UPI, payment terms." },
+      { name: "Rate them", meaning: "1 to 5, to remember who delivers well." },
+    ],
+    rules: ["Each vendor gets a code (VEN-0001)."],
+  },
+  {
+    module: "catalog",
+    plain: "The list of everything you sell or buy: products, materials and services, with their prices, GST rate, unit (nos, kg, sheet) and variants such as colour or size.",
+    who: "Whoever sets up prices and products.",
+    before: [],
+    after: [
+      { module: "quotations", why: "Items and rates fill quotations." },
+      { module: "sales-orders", why: "Items fill orders." },
+      { module: "purchasing", why: "Materials fill POs." },
+      { module: "inventory", why: "Items are what is stocked." },
+      { module: "manufacturing", why: "Products have recipes made of materials." },
+    ],
+    actions: [
+      { name: "Add items", meaning: "SKU (your code), name, kind (product, material, service), unit, sale and purchase price, tax code." },
+      { name: "Categories and tax codes", meaning: "Group items, and set the GST rate once for many items." },
+      { name: "Price lists", meaning: "Special prices for a customer or vendor, or lower prices from a quantity (e.g. ₹14,000 each from 5)." },
+    ],
+    rules: ["Each SKU is used once.", "Units can't be removed while items use them."],
+    terms: [{ term: "SKU", meaning: "Stock-keeping unit: your own short code for an item." }, { term: "HSN / SAC code", meaning: "The government's code for a product or service, which sets its GST rate." }],
+  },
+  {
+    module: "cashflow",
+    plain: "A week-by-week and month-by-month plan of money coming in and going out, next to what actually happened, so you can see a cash shortage coming.",
+    who: "The owner and accounts.",
+    before: [{ module: "payments", why: "Actual receipts and payouts can be brought in." }],
+    after: [],
+    actions: [
+      { name: "Plan", meaning: "Expected money in and out by week or month." },
+      { name: "Actuals", meaning: "What really came in and went out, to compare with the plan." },
+    ],
+    rules: [],
+  },
+  {
+    module: "core",
+    plain: "The shared machinery every other module uses: GST arithmetic, document numbering, a log of who changed what, and the database setup. You don't use it directly.",
+    who: "Set up once by whoever runs the system.",
+    before: [],
+    after: [{ module: "sales-orders", why: "And every other module: they all use it." }],
+    actions: [
+      { name: "Number formats", meaning: "How documents are numbered, e.g. SO-00001 or SO/2026-27/0001." },
+      { name: "Audit log", meaning: "Who did what, and when, in every module." },
+    ],
+    rules: ["Document numbers never repeat or skip.", "Every change is logged."],
+    terms: [{ term: "Audit log", meaning: "A permanent record of every change and who made it." }],
+  },
+  {
+    module: "access",
+    plain: "Who may do what. You make roles (owner, accountant, site lead…), choose what each role may see and do, and give people roles.",
+    who: "The owner or administrator.",
+    before: [],
+    after: [{ module: "indents", why: "Approval chains use roles. Every module checks permissions." }],
+    actions: [
+      { name: "Roles", meaning: "A named set of permissions, like “Site lead: see orders, raise indents”." },
+      { name: "Give roles", meaning: "Assign one or more roles to a person." },
+    ],
+    rules: ["The administrator role always keeps every permission.", "Built-in roles can be changed but not removed.", "A role that people have can't be deleted."],
+    terms: [{ term: "Permission", meaning: "Permission to do one thing, like “approve purchase orders”." }],
+  },
+];
+
+export const guideFor = (module: string) => GUIDES.find((g) => g.module === module) ?? null;
+
+/** Which statuses lead to `key`. */
+export const comesFrom = (statuses: StatusInfo[], key: string) => statuses.filter((s) => s.next.some((m) => m.to === key));

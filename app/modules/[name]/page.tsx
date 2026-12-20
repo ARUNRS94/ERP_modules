@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GITHUB, GROUPS, moduleNamed, modules, readme } from "../../_lib/catalog";
+import { guideFor } from "../../_lib/guides";
 import { scenarioFor } from "../../_lib/scenarios";
+import { Guide } from "./Guide";
 import { Bench } from "./Bench";
 
 export const dynamic = "force-static";
@@ -23,6 +25,13 @@ export default async function ModulePage({ params }: { params: Promise<{ name: s
   const group = GROUPS.find((g) => g.key === m.group)!;
   const scenario = m.live ? scenarioFor(m.name) : null;
   const titles = Object.fromEntries(modules().map((x) => [x.name, x.title]));
+  const guide = guideFor(m.name);
+  const toc = [
+    guide && ["#how", "How it works"],
+    guide?.statuses && ["#statuses", "Statuses"],
+    scenario && ["#bench-title", "Test it"],
+    ["#developers", "For developers"],
+  ].filter(Boolean) as [string, string][];
 
   return (
     <>
@@ -54,8 +63,22 @@ export default async function ModulePage({ params }: { params: Promise<{ name: s
         </dl>
       </header>
 
+      <nav className="toc" aria-label="On this page">
+        <span className="muted">On this page:</span>
+        {toc.map(([href, label]) => (
+          <a key={href} href={href}>
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      {guide && <Guide guide={guide} titles={titles} />}
+
       {scenario && <Bench scenario={scenario} routes={m.routes} titles={titles} />}
 
+      <h2 className="dev-title" id="developers">
+        For developers
+      </h2>
       <div className="module-body">
         <article className="prose" dangerouslySetInnerHTML={{ __html: readme(m.name) }} />
 

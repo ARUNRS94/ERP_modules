@@ -442,7 +442,7 @@ h3 {
 
 @media (max-width: 60rem) {
   .module-body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1267,4 +1267,362 @@ details.table summary {
 .hint,
 .run p {
   overflow-wrap: anywhere;
+}
+
+/* ---------- Module guide: plain words, where it fits, statuses ---------- */
+
+.toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-top: 1rem;
+  font-size: 0.9375rem;
+}
+
+.guide {
+  display: grid;
+  gap: 2rem;
+  margin-top: 1.75rem;
+}
+
+.guide-section {
+  scroll-margin-top: 1rem;
+}
+
+.guide-section h2 {
+  margin-bottom: 0.6rem;
+}
+
+.plain-words {
+  max-width: 68ch;
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.who,
+.section-intro {
+  max-width: 68ch;
+  margin: 0.5rem 0 0;
+  color: var(--ink-soft);
+}
+
+.section-intro {
+  margin: 0 0 1rem;
+}
+
+/* Where it fits: before → this module → after. */
+.fits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.fit-col {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.8rem 1rem;
+}
+
+.fit-col h3 {
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+}
+
+.fit-col li {
+  display: grid;
+  margin-top: 0.4rem;
+}
+
+.fit-col li a {
+  font-weight: 700;
+}
+
+.fit-col li span {
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.fit-col p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.fit-this {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--ink-soft);
+  font-size: 1.25rem;
+}
+
+.fit-this strong {
+  font-size: 1rem;
+  color: #fff;
+  background: var(--carbon);
+  border-radius: 6px;
+  padding: 0.5rem 0.8rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 48rem) {
+  .fits {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fit-this {
+    justify-content: center;
+    transform: rotate(0);
+  }
+  .fit-this span {
+    transform: rotate(90deg);
+  }
+}
+
+/* Status names as chips. */
+.chip {
+  display: inline-block;
+  border: 1.5px solid var(--carbon);
+  color: var(--carbon-deep);
+  background: var(--sheet);
+  border-radius: 999px;
+  padding: 0.1rem 0.6rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.chip:hover {
+  background: #e8ecf6;
+}
+
+.chip.start {
+  background: var(--carbon);
+  color: #fff;
+}
+
+.chip.done {
+  border-color: var(--ok);
+  color: var(--ok);
+  background: #e7f3ec;
+}
+
+.chip.stop {
+  border-style: dashed;
+  border-color: var(--ink-soft);
+  color: var(--ink-soft);
+}
+
+.glance {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.9rem 1rem;
+}
+
+.glance-label {
+  margin: 0 0 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.path {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0;
+}
+
+.path li {
+  display: flex;
+  align-items: center;
+}
+
+.path li + li::before {
+  content: "→";
+  color: var(--ink-soft);
+  margin: 0 0.45rem;
+}
+
+.glance-other {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.75rem 0 0;
+}
+
+.glance-other .glance-label {
+  margin: 0 0.2rem 0 0;
+}
+
+.status-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 0.75rem;
+}
+
+.status-card {
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.8rem 1rem;
+  scroll-margin-top: 1rem;
+}
+
+.status-card:target {
+  outline: 3px solid var(--carbon);
+  outline-offset: 1px;
+}
+
+.status-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  font-size: 0.8125rem;
+}
+
+.status-name .chip {
+  font-size: 0.9375rem;
+}
+
+.status-meaning {
+  margin: 0.5rem 0 0;
+}
+
+.status-moves {
+  margin: 0.6rem 0 0;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.status-moves dt {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.status-moves dd {
+  margin: 0.2rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.status-moves dd ul {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.status-moves dd li span {
+  color: var(--ink);
+}
+
+.guide-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 2rem 3rem;
+}
+
+.guide-cols > div {
+  display: grid;
+  gap: 2rem;
+  align-content: start;
+}
+
+.defs {
+  margin: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.defs dt {
+  font-weight: 700;
+}
+
+.defs dd {
+  margin: 0.1rem 0 0;
+  color: var(--ink-soft);
+}
+
+.rules {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.dev-title {
+  margin-top: 2.5rem;
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--ink);
+  scroll-margin-top: 1rem;
+}
+
+.dev-title + .module-body {
+  margin-top: 1rem;
+}
+
+.fit-col .plain li,
+.status-moves .plain li {
+  border-bottom: 0;
+  padding: 0;
+}
+
+.status-moves .arrow {
+  color: var(--ink-soft);
+  margin-right: 0.15rem;
+}
+
+.glance-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.25rem;
+  margin: 0.8rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.glance-key .chip {
+  font-size: 0.75rem;
+  margin-right: 0.2rem;
+}
+
+/* Long step titles wrap beside the Run button; wide README tables and code scroll inside themselves. */
+.step-top h3 {
+  min-width: 0;
+  flex: 1;
+}
+
+.step-top .button {
+  flex-shrink: 0;
+}
+
+.from {
+  display: inline-block;
+  margin-top: 0.15rem;
+}
+
+.prose {
+  min-width: 0;
+}
+
+.prose pre,
+.prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
 }
