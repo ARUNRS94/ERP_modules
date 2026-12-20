@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { workspaceHeaders } from "./_lib/client";
 import Link from "next/link";
 
 interface Step {
@@ -61,7 +62,7 @@ export function Chain() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/demo", { method: "POST" });
+      const res = await fetch("/api/demo", { method: "POST", headers: workspaceHeaders() });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `The server answered ${res.status}.`);
       setResult(data);

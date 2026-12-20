@@ -110,8 +110,26 @@ export function wire(pool: Pool) {
   return { services, groups };
 }
 
-/** Everyone using the demo acts as this admin in one shared workspace. */
+/** Everyone using the demo acts as this admin, in the shared "demo" workspace unless they ask for their own. */
 export const demoCtx: RequestContext = { workspaceId: "demo", actor: "visitor@demo", permissions: "*", roles: ["admin"], timeZone: "Asia/Kolkata" };
+
+/** The header the test bench sends so each browser works on its own data. */
+export const WORKSPACE_HEADER = "x-erp-workspace";
+
+/** The demo context for a request: its own workspace if it names a valid one. */
+/** Lets the test bench act as someone else (a manager approving), still as an admin. */
+export const ACTOR_HEADER = "x-erp-actor";
+
+/** The demo context for a request: its own workspace and person if it names valid ones. */
+export function contextFor(request: Request): RequestContext {
+  const ws = request.headers.get(WORKSPACE_HEADER)?.trim().toLowerCase();
+  const actor = request.headers.get(ACTOR_HEADER)?.trim().toLowerCase();
+  return {
+    ...demoCtx,
+    workspaceId: ws && /^[a-z0-9-]{3,40}$/.test(ws) ? ws : demoCtx.workspaceId,
+    actor: actor && /^[a-z0-9._-]{1,40}@demo$/.test(actor) ? actor : demoCtx.actor,
+  };
+}
 
 export type Erp = ReturnType<typeof wire> & { handler: (request: Request) => Promise<Response>; startedAt: string };
 
@@ -130,7 +148,7 @@ export function erp(): Promise<Erp> {
     const pool: Pool = { query, connect: async () => ({ query, release() {} }) };
     await migrate(pool, manifests);
     const wired = wire(pool);
-    const handler = createHandler({ basePath: "/api/erp", getContext: () => demoCtx, groups: wired.groups });
+    const handler = createHandler({ basePath: "/api/erp", getContext: contextFor, groups: wired.groups });
     return { ...wired, handler, startedAt: new Date().toISOString() };
   })().catch((error) => {
     ready = null;

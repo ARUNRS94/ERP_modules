@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GITHUB, GROUPS, moduleNamed, modules, readme } from "../../_lib/catalog";
+import { scenarioFor } from "../../_lib/scenarios";
+import { Bench } from "./Bench";
 
 export const dynamic = "force-static";
 export const dynamicParams = false;
@@ -19,6 +21,8 @@ export default async function ModulePage({ params }: { params: Promise<{ name: s
   const m = moduleNamed((await params).name);
   if (!m) notFound();
   const group = GROUPS.find((g) => g.key === m.group)!;
+  const scenario = m.live ? scenarioFor(m.name) : null;
+  const titles = Object.fromEntries(modules().map((x) => [x.name, x.title]));
 
   return (
     <>
@@ -49,6 +53,8 @@ export default async function ModulePage({ params }: { params: Promise<{ name: s
           </div>
         </dl>
       </header>
+
+      {scenario && <Bench scenario={scenario} routes={m.routes} titles={titles} />}
 
       <div className="module-body">
         <article className="prose" dangerouslySetInnerHTML={{ __html: readme(m.name) }} />

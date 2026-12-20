@@ -1,3 +1,4 @@
+import type { RequestContext } from "@erp/core";
 import { demoCtx, erp, serial } from "./erp";
 
 export interface Step {
@@ -18,11 +19,10 @@ export interface DemoResult {
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 /** Runs a sale and a purchase through the real services, as a person would in the app. */
-export function runDemo(): Promise<DemoResult> {
+export function runDemo(ctx: RequestContext = demoCtx): Promise<DemoResult> {
   return serial(async () => {
     const started = performance.now();
     const { services: s } = await erp();
-    const ctx = demoCtx;
 
     const customer = await s.customers.create(ctx, { name: "Meera Interiors", state: "Tamil Nadu", mobile: null, billingAddress: "12 Anna Salai, Chennai" });
     const lead = await s.leads.create(ctx, { name: "Meera Interiors", source: "Instagram", customerId: customer.id });

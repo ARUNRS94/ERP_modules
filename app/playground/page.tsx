@@ -15,7 +15,7 @@ export default function Playground() {
       <header className="play-head">
         <h1>Try the API</h1>
         <p className="lede">
-          Every module's routes, on a live database you share with other visitors. You act as an admin of a demo company. To get records to work with, make the sample sale and purchase first.
+          Every module's routes, on a live database. You act as an admin of a demo company, in a workspace of your own. To get records to work with, make the sample sale and purchase first — or test a module step by step on its own page.
         </p>
       </header>
       <Suspense>

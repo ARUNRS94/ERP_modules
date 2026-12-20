@@ -36,7 +36,11 @@ export default function Home() {
                     <span className="counts">
                       {m.tables.length} {m.tables.length === 1 ? "table" : "tables"}
                       <br />
-                      {m.live ? `${m.routes.length} API routes` : "Own app and UI"}
+                      {m.live ? (
+                        <Link href={`/modules/${m.name}#bench-title`}>Test it ({m.routes.length} routes)</Link>
+                      ) : (
+                        "Own app and UI"
+                      )}
                     </span>
                   </li>
                 ))}

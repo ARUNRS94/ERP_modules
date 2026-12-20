@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useWorkspace, workspaceHeaders } from "../_lib/client";
 
 interface RouteInfo {
   method: string;
@@ -63,6 +64,7 @@ export function Console({ groups }: { groups: Group[] }) {
   const [ids, setIds] = useState<Partial<Ids>>({});
   const [seeding, setSeeding] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const { workspace, fresh } = useWorkspace();
 
   // Following a "Try" link from a module page.
   useEffect(() => {
@@ -112,7 +114,7 @@ export function Console({ groups }: { groups: Group[] }) {
     setBusy(true);
     const started = performance.now();
     try {
-      const res = await fetch(url, { method, headers: hasBody ? { "content-type": "application/json" } : {}, body: payload });
+      const res = await fetch(url, { method, headers: { ...workspaceHeaders(), ...(hasBody ? { "content-type": "application/json" } : {}) }, body: payload });
       const text = await res.text();
       let pretty = text;
       try {
@@ -130,11 +132,11 @@ export function Console({ groups }: { groups: Group[] }) {
     setSeeding(true);
     setNote(null);
     try {
-      const res = await fetch("/api/demo", { method: "POST" });
+      const res = await fetch("/api/demo", { method: "POST", headers: workspaceHeaders() });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       const find = (prefix: string) => data.records.find((r: { label: string }) => r.label.startsWith(prefix))?.id as string | undefined;
-      const vendorRes = await fetch("/api/erp/vendors?search=Plywood");
+      const vendorRes = await fetch("/api/erp/vendors?search=Plywood", { headers: workspaceHeaders() });
       const vendors = await vendorRes.json();
       setIds({ customer: find("Customer"), order: find("Order"), invoice: find("Invoice"), po: find("PO"), quotation: find("Quotation"), vendor: vendors[0]?.id });
       setNote(`Made ${[...data.sell, ...data.buy].filter((s: { no: string }) => /\d{4}/.test(s.no)).map((s: { no: string }) => s.no).join(", ")}. Sample bodies now use these records.`);
@@ -173,6 +175,20 @@ export function Console({ groups }: { groups: Group[] }) {
             {seeding ? "Making sample data…" : "Make the sample sale and purchase"}
           </button>
           {note && <p>{note}</p>}
+          <p className="workspace">
+            Your test data: <code>{workspace ?? "…"}</code>{" "}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                fresh();
+                setIds({});
+                setNote(null);
+              }}
+            >
+              Start with empty data
+            </button>
+          </p>
         </div>
         {known.length > 0 && (
           <p className="hint">

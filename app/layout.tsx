@@ -25,13 +25,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </Link>
           <nav aria-label="Main">
             <Link href="/#modules">Modules</Link>
+            <Link href="/test">Test the modules</Link>
             <Link href="/playground">Try the API</Link>
             <a href={GITHUB}>Source on GitHub</a>
           </nav>
         </header>
         <main id="main">{children}</main>
         <footer className="foot">
-          <p>Built from magu, t3test, Freshmakers, purplerings, project_cost_tracker and cashflow. The live demo keeps its data in an in-memory Postgres inside each server instance: it resets when the instance restarts, and under load a second instance starts with its own copy.</p>
+          <p>Built from magu, t3test, Freshmakers, purplerings, project_cost_tracker and cashflow. The live demo keeps its data in an in-memory Postgres inside each server instance: it resets when the instance restarts, and under load a second instance starts with its own copy. Each browser tests in its own workspace, so testers don't see each other's data.</p>
         </footer>
       </body>
     </html>
