@@ -13,7 +13,7 @@ export default function TestPage() {
       <header className="play-head">
         <h1>Test the modules</h1>
         <p className="lede">
-          Each module has a scenario of real API calls: the normal flow and the rules that should refuse a request. Run them all here, or open a module to go step by step and change what is sent.
+          Each module has a short test: the steps a person would take in the app, plus a few things the module should refuse (like overpaying an invoice). Run them all here and check every bar turns green, or open a module to go step by step.
         </p>
       </header>
       <AllTests scenarios={SCENARIOS} titles={titles} />

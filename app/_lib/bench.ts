@@ -114,3 +114,24 @@ export async function runStep(step: Step, vars: Vars, send: Send, body?: string)
   }
   return { status, ms, data, ok: !problem, problem, saved };
 }
+
+const NUMBER_KEYS = ["invoiceNo", "orderNo", "quoteNo", "enquiryNo", "leadNo", "paymentNo", "poNo", "grnNo", "moNo", "indentNo", "expenseNo", "projectNo", "label", "code"];
+const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+/** What a response is about, in a few words: "INV-00001, ₹11,800, issued". */
+export function describe(data: unknown): string {
+  if (Array.isArray(data)) return data.length === 1 ? "1 record" : `${data.length} records`;
+  if (!data || typeof data !== "object") return "";
+  const d = data as Record<string, unknown>;
+  const parts: string[] = [];
+  const no = NUMBER_KEYS.map((k) => d[k]).find((v) => typeof v === "string" && v);
+  if (no) parts.push(String(no));
+  const name = [d.name, d.title, d.clientName].find((v) => typeof v === "string" && v);
+  if (name && name !== no) parts.push(String(name));
+  const money = [d.grandTotal, d.total, d.amount].find((v) => typeof v === "number");
+  if (typeof money === "number") parts.push(inr(money));
+  if (typeof d.status === "string") parts.push(d.status.replace(/_/g, " "));
+  if (d.voided === true) parts.push("voided");
+  if (d.active === false) parts.push("inactive");
+  return parts.join(", ");
+}

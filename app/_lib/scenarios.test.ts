@@ -21,12 +21,15 @@ describe("test bench scenarios", async () => {
         const text = await res.text();
         return { status: res.status, data: text ? JSON.parse(text) : null };
       };
-      const vars: Vars = { run: runCode() };
       const problems: string[] = [];
-      for (const [i, step] of scenario.steps.entries()) {
-        const r = await runStep(step, vars, send);
-        Object.assign(vars, r.saved);
-        if (!r.ok) problems.push(`${i + 1}. ${step.title} (${step.method} ${step.path}) → ${r.status}: ${r.problem}`);
+      // Twice in the same workspace: people press "Run all again" without starting over.
+      for (const round of [1, 2]) {
+        const vars: Vars = { run: runCode() };
+        for (const [i, step] of scenario.steps.entries()) {
+          const r = await runStep(step, vars, send);
+          Object.assign(vars, r.saved);
+          if (!r.ok) problems.push(`run ${round}, ${i + 1}. ${step.title} (${step.method} ${step.path}) → ${r.status}: ${r.problem}`);
+        }
       }
       expect(problems).toEqual([]);
     }, 60_000);

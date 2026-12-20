@@ -326,7 +326,7 @@ export const SCENARIOS: Scenario[] = [
       { title: "Receive ₹5,000 by UPI", method: "POST", path: "/payments/receipts", body: { against: { type: "invoice", id: "{{invoiceId}}" }, amount: 5000, mode: "upi", reference: "UPI-{{run}}" }, save: { paymentId: "id" } },
       { title: "Try receiving ₹10,000 more", note: "Only ₹6,800 is still due.", method: "POST", path: "/payments/receipts", body: { against: { type: "invoice", id: "{{invoiceId}}" }, amount: 10000, mode: "cash" }, expect: 409 },
       { title: "Void the UPI receipt", note: "Voided, never deleted.", method: "POST", path: "/payments/{{paymentId}}/void", body: { reason: "Payment reversed by the bank" } },
-      { title: "Pay out petty cash", method: "POST", path: "/payments/payouts", body: { partyName: "Auto fare", amount: 350, mode: "cash" } },
+      { title: "Pay out petty cash", method: "POST", path: "/payments/payouts", body: { partyName: "Auto fare {{run}}", amount: 350, mode: "cash" } },
       { title: "See the ledger", method: "GET", path: "/payments/ledger" },
     ],
   },

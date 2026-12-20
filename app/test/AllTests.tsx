@@ -34,7 +34,7 @@ export function AllTests({ scenarios, titles }: { scenarios: Scenario[]; titles:
       if (r.ok) out.passed++;
       else {
         out.failed++;
-        out.first ??= `Step ${i + 1}, ${step.title}: ${r.problem}`;
+        out.first ??= `step ${i + 1}, “${step.title}”: ${r.problem}`;
       }
       setOutcomes((o) => ({ ...o, [s.module]: { ...out, ms: Date.now() - started } }));
     }
@@ -62,12 +62,12 @@ export function AllTests({ scenarios, titles }: { scenarios: Scenario[]; titles:
         <p aria-live="polite">
           {finished.length === 0
             ? `${scenarios.length} modules, ${steps} steps.`
-            : `${finished.length} of ${scenarios.length} modules run: ${passed} steps passed${failedModules ? `, ${failedModules} ${failedModules === 1 ? "module has" : "modules have"} failures` : ""}.`}
+            : `${finished.length} of ${scenarios.length} modules run: ${passed} steps worked${failedModules ? `, ${failedModules} ${failedModules === 1 ? "module has" : "modules have"} failures` : ""}.`}
         </p>
         <p className="workspace">
-          Your test data: <code>{workspace ?? "…"}</code>{" "}
+          Your own test data ({workspace ?? "…"}).{" "}
           <button type="button" className="link-button" onClick={fresh} disabled={busy}>
-            Start with empty data
+            Start over with empty data
           </button>
         </p>
       </div>
@@ -93,7 +93,7 @@ export function AllTests({ scenarios, titles }: { scenarios: Scenario[]; titles:
                 </th>
                 <td>
                   {s.summary}
-                  {o?.first && <p className="bad">{o.first}</p>}
+                  {o?.first && <p className="bad">Failed at {o.first}</p>}
                 </td>
                 <td className="result">
                   <span className="tally-bar small" role="img" aria-label={o ? `${o.passed} passed, ${o.failed} failed of ${total}` : `${total} steps, not run`}>
@@ -101,7 +101,7 @@ export function AllTests({ scenarios, titles }: { scenarios: Scenario[]; titles:
                       <span key={i} className={!o ? "" : i < o.marks.length ? (o.marks[i] ? "pass" : "fail") : o.running && i === o.marks.length ? "running" : ""} />
                     ))}
                   </span>
-                  <span className="muted">{o ? `${o.passed}/${total}${o.running ? "" : `, ${(o.ms / 1000).toFixed(1)} s`}` : `${total} steps`}</span>
+                  <span className="muted">{o ? `${o.passed} of ${total} worked${o.running ? "…" : ` in ${(o.ms / 1000).toFixed(1)} s`}` : `${total} steps`}</span>
                 </td>
                 <td>
                   <button type="button" className="button small quiet" onClick={() => runOne(s)} disabled={busy || o?.running}>

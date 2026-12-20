@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fill, hasBody, MissingValue, runCode, runStep, type StepResult, type Vars } from "../../_lib/bench";
+import { describe, fill, hasBody, MissingValue, runCode, runStep, type StepResult, type Vars } from "../../_lib/bench";
 import { send, useWorkspace } from "../../_lib/client";
 import type { Scenario, Step } from "../../_lib/scenarios";
 
@@ -102,7 +102,7 @@ export function Bench({ scenario, routes, titles }: { scenario: Scenario; routes
       <div className="bench-head">
         <div>
           <h2 id="bench-title">Test this module</h2>
-          <p>{scenario.summary} Each step is a real API call; ids it makes are used by the steps after it.</p>
+          <p>{scenario.summary}</p>
         </div>
         <div className="bench-actions">
           <button type="button" className="button" onClick={runAll} disabled={busy}>
@@ -111,13 +111,18 @@ export function Bench({ scenario, routes, titles }: { scenario: Scenario; routes
           <button type="button" className="button quiet" onClick={runNext} disabled={busy || passed === steps.length}>
             Run the next step
           </button>
-          {done > 0 && (
-            <button type="button" className="link-button" onClick={reset} disabled={busy}>
-              Clear results
-            </button>
-          )}
         </div>
       </div>
+
+      <ul className="legend">
+        <li>
+          <span className="mark pass" aria-hidden="true">✓</span> Worked, or was blocked as it should be
+        </li>
+        <li>
+          <span className="mark fail" aria-hidden="true">✕</span> Something is wrong: open “Show the API call” to see why
+        </li>
+        <li>Each step does one thing, as a person using the app would. Later steps use what earlier ones made.</li>
+      </ul>
 
       <div className="tally" aria-live="polite">
         <div className="tally-bar" role="img" aria-label={`${passed} passed, ${failed} failed, ${steps.length - done} not run`}>
@@ -125,17 +130,29 @@ export function Bench({ scenario, routes, titles }: { scenario: Scenario; routes
             <span key={i} className={s.running ? "running" : s.result ? (s.result.ok ? "pass" : "fail") : ""} />
           ))}
         </div>
-        <p>
-          {done === 0
-            ? `${steps.length} steps, not run yet.`
-            : `${passed} of ${steps.length} passed${failed ? `, ${failed} failed` : ""}${allDone ? "." : ` — ${steps.length - done} still to run.`}`}
-        </p>
-        <p className="workspace">
-          Your test data: <code>{workspace ?? "…"}</code>{" "}
-          <button type="button" className="link-button" onClick={fresh} disabled={busy}>
-            Start with empty data
-          </button>
-        </p>
+        <div className="tally-text">
+          <p>
+            <strong>
+              {done === 0
+                ? `${steps.length} steps, not run yet.`
+                : `${passed} of ${steps.length} worked${failed ? `, ${failed} failed` : ""}${allDone ? "." : `, ${steps.length - done} still to run.`}`}
+            </strong>
+            {done > 0 && !busy && (
+              <>
+                {" "}
+                <button type="button" className="link-button" onClick={reset}>
+                  Clear results
+                </button>
+              </>
+            )}
+          </p>
+          <p className="workspace">
+            Your own test data ({workspace ?? "…"}).{" "}
+            <button type="button" className="link-button" onClick={fresh} disabled={busy}>
+              Start over with empty data
+            </button>
+          </p>
+        </div>
       </div>
 
       <ol className="steps">
@@ -145,6 +162,14 @@ export function Bench({ scenario, routes, titles }: { scenario: Scenario; routes
           const mark = running ? "running" : result ? (result.ok ? "pass" : "fail") : "idle";
           const edited = bodies[i] !== bodyText(step);
           const message = (result?.data as { error?: string } | null)?.error;
+          const about = result?.ok && !refused ? describe(result.data) : "";
+          const outcome = !result
+            ? null
+            : refused
+              ? `Blocked, as it should be: “${message}”`
+              : result.ok
+                ? `${step.method === "GET" ? "Shown" : "Done"}${about ? `: ${about}` : "."}`
+                : `Didn't work: ${result.problem}`;
           return (
             <li key={i} className={`step ${mark}`}>
               <span className="step-no" aria-hidden="true">
@@ -154,63 +179,61 @@ export function Bench({ scenario, routes, titles }: { scenario: Scenario; routes
                 <div className="step-top">
                   <h3>
                     {step.title}
-                    {step.from && <span className="from">{titles[step.from] ?? step.from}</span>}
-                    {step.as && <span className="from">as {step.as}</span>}
+                    {step.from && <span className="from">uses {titles[step.from] ?? step.from}</span>}
+                    {step.as && <span className="from">as {step.as.replace("@demo", "")}</span>}
+                    {step.expect && <span className="from warn">should be blocked</span>}
                   </h3>
                   <button type="button" className="button small quiet" onClick={() => run(i)} disabled={busy || running} aria-label={`Run step ${i + 1}: ${step.title}`}>
-                    {running ? "…" : result ? "Run again" : "Run"}
+                    {running ? "…" : result ? "Again" : "Run"}
                   </button>
                 </div>
-                <p className="step-call">
-                  <span className={`method ${step.method}`}>{step.method}</span>
-                  <PathView path={step.path} vars={vars} />
-                  {step.expect && <span className="expects">should be refused ({step.expect})</span>}
-                </p>
                 {step.note && <p className="step-note">{step.note}</p>}
+                {outcome && <p className={`outcome ${result!.ok ? "good" : "bad"}`}>{outcome}</p>}
 
-                {hasBody(step.method) && (
-                  <details className="step-body">
-                    <summary>Request body{edited ? " (edited)" : ""}</summary>
-                    <textarea
-                      value={bodies[i]}
-                      onChange={(e) => setBodies((b) => b.map((x, j) => (j === i ? e.target.value : x)))}
-                      spellCheck={false}
-                      rows={Math.min(14, bodies[i]!.split("\n").length + 1)}
-                      aria-label={`Body for step ${i + 1}`}
-                    />
-                    {edited && (
-                      <button type="button" className="link-button" onClick={() => setBodies((b) => b.map((x, j) => (j === i ? bodyText(step) : x)))}>
-                        Put the sample body back
-                      </button>
+                <details className="step-tech">
+                  <summary>Show the API call{edited ? " (body edited)" : ""}</summary>
+                  <p className="step-call">
+                    <span className={`method ${step.method}`}>{step.method}</span>
+                    <PathView path={step.path} vars={vars} />
+                    {result && result.status > 0 && (
+                      <span className={`status ${result.status < 400 ? "good" : "bad"}`}>
+                        {result.status} <span className="muted">in {result.ms} ms</span>
+                      </span>
                     )}
-                  </details>
-                )}
-
-                {result && (
-                  <div className="step-result">
-                    <p className={result.ok ? "good" : "bad"}>
-                      {result.status > 0 && <span className={`status ${result.status < 400 ? "good" : "bad"}`}>{result.status}</span>}
-                      {refused ? `Refused, as it should be: ${message}` : result.ok ? "Passed" : result.problem}
-                      {result.ms > 0 && <span className="muted"> {result.ms} ms</span>}
+                  </p>
+                  {hasBody(step.method) && (
+                    <label className="step-body">
+                      Request body (you can change it, then press Run)
+                      <textarea
+                        value={bodies[i]}
+                        onChange={(e) => setBodies((b) => b.map((x, j) => (j === i ? e.target.value : x)))}
+                        spellCheck={false}
+                        rows={Math.min(12, bodies[i]!.split("\n").length + 1)}
+                      />
+                      {edited && (
+                        <button type="button" className="link-button" onClick={() => setBodies((b) => b.map((x, j) => (j === i ? bodyText(step) : x)))}>
+                          Put the sample body back
+                        </button>
+                      )}
+                    </label>
+                  )}
+                  {result && Object.keys(result.saved).length > 0 && (
+                    <p className="kept">
+                      Kept for later steps:{" "}
+                      {Object.entries(result.saved).map(([k, v]) => (
+                        <code key={k} title={String(v)}>
+                          {k} = {short(v)}
+                        </code>
+                      ))}
                     </p>
-                    {Object.keys(result.saved).length > 0 && (
-                      <p className="kept">
-                        Kept{" "}
-                        {Object.entries(result.saved).map(([k, v]) => (
-                          <code key={k} title={String(v)}>
-                            {k} = {short(v)}
-                          </code>
-                        ))}
-                      </p>
-                    )}
-                    {result.status > 0 && (
-                      <details className="step-response" open={!result.ok}>
-                        <summary>Response</summary>
-                        <pre>{pretty(result.data)}</pre>
-                      </details>
-                    )}
-                  </div>
-                )}
+                  )}
+                  {result && result.status > 0 && (
+                    <div className="step-response">
+                      Response
+                      <pre>{pretty(result.data)}</pre>
+                    </div>
+                  )}
+                </details>
               </div>
             </li>
           );
@@ -258,7 +281,7 @@ function AnyRoute({ routes, vars }: { routes: RouteInfo[]; vars: [string, unknow
 
   return (
     <details className="any-route">
-      <summary>Call any route of this module yourself</summary>
+      <summary>For developers: call any route of this module yourself</summary>
       <form onSubmit={go}>
         <label>
           Route
