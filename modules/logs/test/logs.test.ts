@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createHandler, manifest as core, route, type Pool } from "@erp/core";
-import { createLogs, logRequests, logRoutes, manifest, scrub } from "@erp/logs";
+import { createHandler, listAudit, manifest as core, route, toDb, type Pool } from "@erp/core";
+import { createLogs, fingerprint, logRequests, logRoutes, manifest, newRef, scrub } from "@erp/logs";
 import { ctx, otherCtx, rejects, testDb } from "../../../test/db";
 
 describe("logs", () => {
@@ -45,7 +45,12 @@ describe("logs", () => {
     await logs.logger("auth", ctx).info("Sign in", { email: "a@b.c", password: "hunter22", nested: { apiKey: "k", Authorization: "Bearer x" } });
     const [e] = (await logs.list(ctx)).entries;
     expect(e!.data).toEqual({ email: "a@b.c", password: "[hidden]", nested: { apiKey: "[hidden]", Authorization: "[hidden]" } });
-    expect(scrub("x".repeat(2000))).toHaveLength(1001);
+    expect(scrub("x".repeat(2000))).toBe(`${"x".repeat(120)}… (2000 characters)`);
+    // Freshmakers' list: password-change fields, pay, bank and ID numbers too.
+    expect(scrub({ current: "a", next: "b", nextStep: "ok", salary: 1, bankName: "x", aadhaar: "1", pan: "p", panel: "ok" })).toEqual({
+      current: "[hidden]", next: "[hidden]", nextStep: "ok", salary: "[hidden]", bankName: "[hidden]", aadhaar: "[hidden]", pan: "[hidden]", panel: "ok",
+    });
+    expect(scrub(Array.from({ length: 35 }, (_, i) => i))).toHaveLength(31);
   });
 
   it("never throws when the log can't be written", async () => {
@@ -106,5 +111,76 @@ describe("logs", () => {
     // Over HTTP, a browser can send its own errors in.
     const sent = await handle(new Request("http://x/api/logs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ level: "error", source: "browser", message: "Chart failed to draw" }) }));
     expect(await sent.json()).toEqual({ saved: true });
+
+    // A failure tells the person a reference, which finds the problem.
+    const body = await (await handle(new Request("http://x/api/demo/crash"))).json();
+    expect(body.error).toMatch(/^Something went wrong on the server\. Try again\. Reference: [A-HJ-NP-Z2-9]{8}$/);
+    const [problem] = await logs.problems(ctx, { search: body.ref.toLowerCase() });
+    expect(problem).toMatchObject({ source: "server", message: "Division by zero", method: "GET", path: "/api/demo/crash", status: 500, times: 2, ref: body.ref });
+    expect((await logs.problem(ctx, problem!.id)).refs).toEqual([id, body.ref]);
+  });
+
+  it("makes references people can read out", () => {
+    for (let i = 0; i < 50; i++) expect(newRef()).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+    expect(fingerprint({ source: "server", path: "/orders/12", message: "Line 3 failed" })).toBe(fingerprint({ source: "server", path: "/orders/907", message: "Line 41 failed" }));
+  });
+
+  it("counts the same problem again instead of repeating it, per person and day", async () => {
+    const p = { source: "server" as const, method: "GET", path: "/orders/1", message: "boom 1" };
+    await logs.recordProblem(ctx, { ...p, ref: "AAAAAAAA" });
+    await logs.recordProblem(ctx, { ...p, path: "/orders/2", ref: "BBBBBBBB" });
+    await logs.recordProblem({ ...ctx, actor: "ravi@acme.test" }, { ...p, ref: "CCCCCCCC" });
+    const list = await logs.problems(ctx);
+    expect(list.map((x) => [x.actor, x.times, x.ref])).toEqual([["ravi@acme.test", 1, "CCCCCCCC"], [ctx.actor, 2, "BBBBBBBB"]]);
+    // A day later it starts a new row.
+    await pool.query("update lg_problems set last_at = now() - interval '2 days'");
+    await logs.recordProblem(ctx, { ...p, ref: "DDDDDDDD" });
+    expect(await logs.problems(ctx, { search: "boom" })).toHaveLength(3);
+  });
+
+  it("takes reports from people and errors from the app, within limits", async () => {
+    await rejects(logs.report(ctx, { message: "bad" }), /Say what went wrong/);
+    const r = await logs.report(ctx, { message: "The GRN for PO-00012 won't save", path: "/grn/new", steps: ["10:01 page: /grn/new", "10:02 click: Save"], device: { screen: "390x844" } });
+    expect(r.message).toBe(`Thank you, your report was sent. Reference: ${r.ref}`);
+    const [p] = await logs.problems(ctx, { source: "report" });
+    expect(await logs.problem(ctx, p!.id)).toMatchObject({ path: "/grn/new", details: { steps: ["10:01 page: /grn/new", "10:02 click: Save"], device: { screen: "390x844" } } });
+    const e = await logs.clientError(ctx, { kind: "screen", message: "Cannot read properties of undefined", stack: "at Grn.tsx:12", path: "/grn/new", version: "abc123" });
+    expect((await logs.problems(ctx, { search: e.ref }))[0]).toMatchObject({ source: "app" });
+    await pool.query(`insert into lg_problems (workspace_id, source, message, actor, fingerprint) select 'acme', 'report', 'x', $1, 'f' || g from generate_series(1, 19) g`, [ctx.actor]);
+    await rejects(logs.report(ctx, { message: "One more report" }), /many reports in the last hour/);
+  });
+
+  it("marks problems resolved, with a note, in the audit log", async () => {
+    await logs.recordProblem(ctx, { source: "server", message: "PDF timed out", ref: "AAAAAAAA" });
+    const [p] = await logs.problems(ctx);
+    const done = await logs.resolve(ctx, p!.id, { resolved: true, note: "Raised the PDF timeout" });
+    expect(done).toMatchObject({ resolvedBy: ctx.actor, note: "Raised the PDF timeout" });
+    expect(await logs.problems(ctx)).toEqual([]);
+    expect(await logs.problems(ctx, { state: "resolved" })).toHaveLength(1);
+    // Resolved problems start a new row if they happen again.
+    await logs.recordProblem(ctx, { source: "server", message: "PDF timed out", ref: "BBBBBBBB" });
+    expect(await logs.problems(ctx, { state: "all" })).toHaveLength(2);
+    expect((await listAudit(toDb(pool), ctx, { module: "logs" }))[0]).toMatchObject({ action: "resolve", ref: "AAAAAAAA" });
+    expect((await logs.summary(ctx)).openProblems).toEqual({ server: 1, app: 0, report: 0 });
+    await rejects(logs.problem(otherCtx, p!.id), /Problem not found/);
+  });
+
+  it("prints JSON lines for the host's log search when asked", async () => {
+    const lines: string[] = [];
+    const original = console.warn;
+    console.warn = (line: string) => void lines.push(line);
+    try {
+      await createLogs({ db: pool, echo: "warn", version: "abc1234" }).logger("stock", ctx).warn("Count differs", { itemId: "ply", token: "t" });
+    } finally {
+      console.warn = original;
+    }
+    expect(JSON.parse(lines[0]!)).toMatchObject({ level: "warn", version: "abc1234", source: "stock", message: "Count differs", itemId: "ply", token: "[hidden]", workspace: "acme" });
+  });
+
+  it("gives up on a slow write instead of holding the request", async () => {
+    const failed: unknown[] = [];
+    const slow = createLogs({ db: { query: () => new Promise(() => {}), tx: () => new Promise(() => {}) }, timeoutMs: 30, fallback: (e) => failed.push(e) });
+    await slow.logger("x", ctx).error("stuck");
+    expect(String(failed[0])).toMatch(/timed out/);
   });
 });

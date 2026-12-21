@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ACCOUNT_STATES } from "@erp/auth";
+import { PROBLEM_STATES } from "@erp/logs";
 import type { StatusMachine } from "@erp/core";
 import { ENQUIRY_STATUSES } from "@erp/enquiries";
 import { EXPENSE_FLOW } from "@erp/expenses";
@@ -28,6 +29,7 @@ describe("module guides", () => {
     expect(keys("projects")).toEqual([...PROJECT_STATUSES].sort());
     expect(keys("sales-orders")).toEqual([...ORDER_STATUSES].sort());
     expect(keys("auth")).toEqual([...ACCOUNT_STATES].sort());
+    expect(keys("logs")).toEqual([...PROBLEM_STATES].sort());
   });
 
   test("moves match the modules' status flows", () => {

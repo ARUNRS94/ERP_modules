@@ -86,13 +86,19 @@ function match(pattern: string, parts: string[]): Record<string, string> | null 
 
 /** Turns any thrown error into a JSON response with a message people can act on. */
 export function errorResponse(error: unknown, onError: (error: unknown) => void = console.error): Response {
-  if (error instanceof ErpError) return json({ error: error.message, field: error.field }, error.status);
+  if (error instanceof ErpError) {
+    if (error.report) onError(error);
+    return json({ error: error.message, field: error.field }, error.status);
+  }
   if (error instanceof ZodError) {
     const issue = error.issues[0]!;
     return json({ error: issue.message, field: issue.path.join(".") }, 400);
   }
   const pg = fromPgError(error);
-  if (pg) return json({ error: pg.message }, pg.status);
+  if (pg) {
+    if (pg.report) onError(error);
+    return json({ error: pg.message }, pg.status);
+  }
   onError(error);
   return json({ error: "Something went wrong on the server. Try again." }, 500);
 }

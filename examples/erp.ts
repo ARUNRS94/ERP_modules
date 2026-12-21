@@ -52,7 +52,8 @@ export async function createErp(pool: Pool, options: ErpOptions) {
   const company = () => ({ state: "Tamil Nadu" }); // your company's state, for CGST/SGST vs IGST
   const db = pool;
 
-  const logService = createLogs({ db });
+  // Warnings and errors also go to the console as JSON lines, for the host's own log search.
+  const logService = createLogs({ db, echo: "warn" });
   const accessService = createAccess({ db });
   const authService = createAuth({ db, secret: options.secret, deliverReset: options.deliverReset });
   const auditService = createAudit({ db });
@@ -144,8 +145,9 @@ export async function createErp(pool: Pool, options: ErpOptions) {
     async getContext(request) {
       const ctx = await signedIn(request);
       if (ctx) return ctx;
-      // Someone not signed in may only reach the sign-in routes (login, forgot, reset).
-      return new URL(request.url).pathname.startsWith("/api/erp/auth/") ? { workspaceId: options.workspaceOf(request), permissions: [] } : null;
+      // Someone not signed in may only sign in (login, forgot, reset) and report an error in the app (the sign-in page can fail too).
+      const path = new URL(request.url).pathname;
+      return path.startsWith("/api/erp/auth/") || path === "/api/erp/logs/client-errors" ? { workspaceId: options.workspaceOf(request), permissions: [] } : null;
     },
     // Unexpected errors are kept in the logs with their stack and request id.
     onError: logService.errorReporter(),
@@ -176,7 +178,7 @@ export async function createErp(pool: Pool, options: ErpOptions) {
   });
 
   // Each request gets an id; refusals, failures and slow requests are logged.
-  const handler = logRequests(api, { logs: logService, who: signedIn });
+  const handler = logRequests(api, { logs: logService, who: signedIn, skip: (r) => new URL(r.url).pathname === "/api/erp/health" });
 
   return {
     handler,

@@ -80,4 +80,14 @@ test("every module migrates together, people sign in, and a sale and a purchase 
   // The clerk's refused write was logged as a warning, with who and which request.
   const warnings = (await call("GET", "logs?level=warn")).data.entries;
   expect(warnings.some((e: any) => e.actor === "clerk@acme.test" && /PUT \/api\/erp\/settings → 403/.test(e.message))).toBe(true);
+
+  // Problems: the clerk reports one; the app reports a crash before anyone signs in; the owner resolves it.
+  const report = (await call("POST", "logs/problems", { message: "Invoice INV-00001 shows the wrong address", path: "/invoices/1" }, "clerk")).data;
+  expect(report.ref).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+  expect((await send("POST", "logs/client-errors", { kind: "screen", message: "Sign-in page crashed" })).status).toBe(200);
+  expect((await send("GET", "logs/problems")).status).toBe(401);
+  const found = (await call("GET", `logs/problems?search=${report.ref}`)).data;
+  expect(found[0]).toMatchObject({ source: "report", actor: "clerk@acme.test" });
+  expect((await call("PUT", `logs/problems/${found[0].id}`, { resolved: true, note: "Fixed the address" }, "clerk")).status).toBe(403);
+  expect((await call("PUT", `logs/problems/${found[0].id}`, { resolved: true, note: "Fixed the address" })).data.resolvedBy).toBe("owner@acme.test");
 });

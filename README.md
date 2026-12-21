@@ -42,7 +42,7 @@ Around the business modules, the basics every app needs:
 | [settings](modules/settings) | Company details (name, GSTIN, state, currency, financial year, time zone) and personal settings, typed, checked and audited | t3test, magu |
 | [dashboard](modules/dashboard) | Tiles of figures from any module, shown by permission, with a layout per person | new |
 | [audit](modules/audit) | Search, record history, activity and CSV export over the audit log every module writes, in plain sentences | core's audit trail |
-| [logs](modules/logs) | App logs per workspace: request ids, errors with their stack, secrets hidden, refused and failed requests, clean-up | new |
+| [logs](modules/logs) | App logs and a problem log: short references people can quote, grouped failures, "report a problem", app errors, private values hidden | Freshmakers |
 
 ## How the modules fit together
 

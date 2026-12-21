@@ -37,7 +37,7 @@ export function wire(pool: Pool) {
   const db = pool;
   const company = () => ({ state: "Tamil Nadu" });
 
-  const logService = createLogs({ db });
+  const logService = createLogs({ db, echo: "warn" });
   const accessService = createAccess({ db });
   // The demo sends no email, so "forgot password" only answers politely; an admin issues reset links instead.
   const authService = createAuth({ db, secret });

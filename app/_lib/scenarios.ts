@@ -538,8 +538,22 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     module: "logs",
-    summary: "Send an error in, find refused requests, follow one request and clear old notes.",
+    summary: "Report a problem, find it by its reference and resolve it; catch an app error; read the logs and clear old notes.",
     steps: [
+      {
+        title: "Report a problem",
+        note: "Keep the reference: it is what the person would quote.",
+        method: "POST",
+        path: "/logs/problems",
+        body: { message: "Invoice for order {{run}} shows the wrong address", path: "/invoices", steps: ["10:01 page: /invoices", "10:02 click: Print"], device: { screen: "390x844" } },
+        save: { ref: "ref" },
+      },
+      { title: "Try a report with no detail", method: "POST", path: "/logs/problems", body: { message: "bad" }, expect: 400 },
+      { title: "Find it by the reference", note: "A reference finds its problem whatever the other filters say.", method: "GET", path: "/logs/problems?search={{ref}}", save: { problemId: "0.id" }, check: { "0.source": "report", "0.ref": "{{ref}}" } },
+      { title: "Open the problem", note: "With the page, the steps before it and the device.", method: "GET", path: "/logs/problems/{{problemId}}" },
+      { title: "Mark it resolved", method: "PUT", path: "/logs/problems/{{problemId}}", body: { resolved: true, note: "Fixed the address on the customer" }, check: { note: "Fixed the address on the customer" } },
+      { title: "A screen crashes in the app", note: "The app sends it in by itself.", method: "POST", path: "/logs/client-errors", body: { kind: "screen", message: "Cannot read properties of undefined (reading 'lines') {{run}}", stack: "at InvoiceView (invoice.tsx:42)", path: "/invoices/7" }, save: { appRef: "ref" } },
+      { title: "See the open problems", method: "GET", path: "/logs/problems?state=open" },
       {
         title: "Report an error from the browser",
         note: "The password in it is hidden before saving.",

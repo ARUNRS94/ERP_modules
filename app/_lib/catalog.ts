@@ -45,7 +45,7 @@ const INFO: Info[] = [
   { name: "auth", title: "Sign-in", group: "admin", summary: "Accounts, hashed passwords, sessions you can end, a lock after repeated wrong passwords and one-time reset links.", from: "t3test, magu" },
   { name: "dashboard", title: "Dashboard", group: "admin", summary: "Figures from any module as tiles: money to collect, orders in progress, stock running low. Each person picks their own.", from: "new, from the modules' reports" },
   { name: "audit", title: "Audit log", group: "admin", summary: "Who changed what and when, in plain sentences: search it, see one record's history, count activity and export it.", from: "core's audit trail" },
-  { name: "logs", title: "Logs", group: "admin", summary: "What the app did and what went wrong, with request ids, errors with their stack, passwords hidden and old entries cleared.", from: "new" },
+  { name: "logs", title: "Logs", group: "admin", summary: "What went wrong and where: request logs, a problem list people can report into, short references to quote, private values hidden.", from: "Freshmakers" },
   { name: "settings", title: "Settings", group: "admin", summary: "Company details (name, GSTIN, state, currency, financial year) and each person's own choices, checked and audited.", from: "t3test, magu" },
   { name: "catalog", title: "Catalog", group: "base", summary: "Items, categories, units, tax codes, variant attributes and price lists.", from: "magu, t3test, project_cost_tracker" },
 ];
