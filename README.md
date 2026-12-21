@@ -34,6 +34,16 @@ The catalog site (`app/`) is live at https://erp-modules-chi.vercel.app. It list
 | [projects](modules/projects) | Projects, budgets by cost head, tasks, committed/actual/forecast cost, margin, portfolio | project_cost_tracker, purplerings |
 | [cashflow](modules/cashflow) | Cash flow planner (weekly/monthly plan vs actual) with its own React UI | cashflow |
 
+Around the business modules, the basics every app needs:
+
+| Module | What it does | Taken from |
+| --- | --- | --- |
+| [auth](modules/auth) | Sign-in: accounts, bcrypt passwords, sessions you can end, lockout after wrong passwords, one-time reset links | t3test, magu |
+| [settings](modules/settings) | Company details (name, GSTIN, state, currency, financial year, time zone) and personal settings, typed, checked and audited | t3test, magu |
+| [dashboard](modules/dashboard) | Tiles of figures from any module, shown by permission, with a layout per person | new |
+| [audit](modules/audit) | Search, record history, activity and CSV export over the audit log every module writes, in plain sentences | core's audit trail |
+| [logs](modules/logs) | App logs per workspace: request ids, errors with their stack, secrets hidden, refused and failed requests, clean-up | new |
+
 ## How the modules fit together
 
 - **Plain Postgres, any driver.** A service takes a `pg` Pool (or anything with `query` and `connect`). Every table is prefixed by its module (`so_orders`, `pu_receipts`…) and scoped by `workspace_id`, so one database can hold many companies.
@@ -68,7 +78,7 @@ import { erp } from "@/lib/erp";
 export const GET = erp.handler, POST = erp.handler, PUT = erp.handler, PATCH = erp.handler, DELETE = erp.handler;
 ```
 
-`getContext` must come from your session (never from the URL or body). `access.contextFor({ workspaceId, userId })` turns a signed-in user into the permissions the routes check. Writes must be sent as `application/json` (send `{}` for actions without data), which also blocks forged cross-site form posts.
+`getContext` must come from your session (never from the URL or body). In the example, [auth](modules/auth) checks the session cookie or Bearer token and `access.contextFor({ workspaceId, userId })` turns the signed-in person into the permissions the routes check; someone not signed in reaches only the sign-in routes. `logRequests` from [logs](modules/logs) wraps the handler so every request gets an id and failures are logged. Set `AUTH_SECRET` (32+ characters) for the session tokens. Writes must be sent as `application/json` (send `{}` for actions without data), which also blocks forged cross-site form posts.
 
 Server code can call services directly, e.g. `services.orders.create(ctx, input)`. Every method validates its input with zod.
 

@@ -1,14 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { createHandler } from "@erp/core";
 import { testDb } from "../../test/db";
 import { runCode, runStep, type Send, type Vars } from "./bench";
-import { ACTOR_HEADER, contextFor, manifests, wire, WORKSPACE_HEADER } from "./erp";
+import { ACTOR_HEADER, handlerFor, manifests, wire, WORKSPACE_HEADER } from "./erp";
 import { SCENARIOS } from "./scenarios";
 
 // Every scenario on the test bench must pass against the real modules, each in its own workspace.
 describe("test bench scenarios", async () => {
   const pool = await testDb(manifests);
-  const handler = createHandler({ basePath: "/api/erp", getContext: contextFor, groups: wire(pool).groups });
+  const handler = handlerFor(wire(pool));
 
   for (const scenario of SCENARIOS) {
     test(scenario.module, async () => {
@@ -19,7 +18,8 @@ describe("test bench scenarios", async () => {
         if (as) headers[ACTOR_HEADER] = as;
         const res = await handler(new Request(`http://x/api/erp${path}`, { method, headers, body }));
         const text = await res.text();
-        return { status: res.status, data: text ? JSON.parse(text) : null };
+        const json = res.headers.get("content-type")?.includes("json");
+        return { status: res.status, data: !text ? null : json ? JSON.parse(text) : text };
       };
       const problems: string[] = [];
       // Twice in the same workspace: people press "Run all again" without starting over.

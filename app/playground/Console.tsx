@@ -43,6 +43,12 @@ const SAMPLES: Record<string, unknown> = {
   "POST /api/erp/projects": { name: "Meera flat interiors", customerId: "{customer}", budget: 300000, status: "active" },
   "POST /api/erp/purchasing/orders/:id/cancel": { reason: "Ordered by mistake" },
   "POST /api/erp/invoicing/:id/cancel": { reason: "Wrong address" },
+  "POST /api/erp/auth/users": { email: "ravi@example.com", name: "Ravi", password: "first-pass1" },
+  "POST /api/erp/auth/login": { email: "ravi@example.com", password: "first-pass1" },
+  "POST /api/erp/logs": { level: "error", source: "browser", message: "Chart failed to draw" },
+  "PUT /api/erp/settings": { "company.name": "Meera Interiors", "company.gstin": "33AABCM1234F1Z5" },
+  "PUT /api/erp/settings/mine": { "person.pageSize": 50 },
+  "PUT /api/erp/dashboard/layout": { tiles: ["invoicing.receivable", "sales-orders.active"] },
 };
 
 const PLACEHOLDER = /\{(customer|vendor|order|invoice|po|quotation)\}/g;

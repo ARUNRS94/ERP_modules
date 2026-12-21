@@ -5,30 +5,45 @@
  * It is type-checked with the modules (npm run typecheck), so it stays in step with their APIs.
  */
 import { createAccess, accessRoutes, manifest as access } from "@erp/access";
+import { auditRoutes, createAudit, manifest as auditLog } from "@erp/audit";
+import { authRoutes, createAuth, manifest as auth, tokenFrom } from "@erp/auth";
 import { cashflowManifest } from "@erp/cashflow/erp";
 import { createCashflow } from "@erp/cashflow/server";
 import { catalogRoutes, createCatalog, manifest as catalog } from "@erp/catalog";
 import { coreRoutes, createHandler, manifest as core, migrate, type PaidLookup, type Pool } from "@erp/core";
 import { createCustomers, customerRoutes, manifest as customers } from "@erp/customers";
+import { createDashboard, dashboardRoutes, manifest as dashboard } from "@erp/dashboard";
 import { createEnquiries, enquiryRoutes, manifest as enquiries } from "@erp/enquiries";
 import { createExpenses, expenseRoutes, manifest as expenses } from "@erp/expenses";
 import { createIndents, indentRoutes, manifest as indents } from "@erp/indents";
 import { createInventory, inventoryRoutes, manifest as inventory } from "@erp/inventory";
 import { createInvoicing, invoiceRoutes, manifest as invoicing } from "@erp/invoicing";
 import { createLeads, leadRoutes, manifest as leads } from "@erp/leads";
+import { createLogs, logRequests, logRoutes, manifest as logs } from "@erp/logs";
 import { createManufacturing, manufacturingRoutes, manifest as manufacturing } from "@erp/manufacturing";
 import { createPayments, paymentRoutes, manifest as payments } from "@erp/payments";
 import { createProjects, projectRoutes, manifest as projects } from "@erp/projects";
 import { createPurchasing, purchasingRoutes, manifest as purchasing } from "@erp/purchasing";
 import { createQuotations, quotationRoutes, manifest as quotations } from "@erp/quotations";
 import { createSalesOrders, salesOrderRoutes, manifest as salesOrders } from "@erp/sales-orders";
+import { createSettings, manifest as settings, settingRoutes } from "@erp/settings";
 import { createVendors, vendorRoutes, manifest as vendors } from "@erp/vendors";
+import { erpTiles } from "./tiles";
 
-export async function createErp(pool: Pool, session: (request: Request) => Promise<{ workspaceId: string; userId: string; timeZone?: string } | null>) {
+export interface ErpOptions {
+  /** Signs session tokens: at least 32 characters, from an environment variable such as AUTH_SECRET. */
+  secret: string;
+  /** Which company a request is for, before anyone signs in: from the host name, a path segment, or one fixed value. */
+  workspaceOf(request: Request): string;
+  /** Sends "forgot password" links (by email, SMS…). Without it, administrators issue reset links. */
+  deliverReset?: Parameters<typeof createAuth>[0]["deliverReset"];
+}
+
+export async function createErp(pool: Pool, options: ErpOptions) {
   /* 1. Tables: run once per deploy (safe to run concurrently). */
   const client = await pool.connect();
   try {
-    await migrate(client, [core, access, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects, await cashflowManifest()]);
+    await migrate(client, [core, access, auth, logs, auditLog, settings, dashboard, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects, await cashflowManifest()]);
   } finally {
     client.release();
   }
@@ -37,7 +52,11 @@ export async function createErp(pool: Pool, session: (request: Request) => Promi
   const company = () => ({ state: "Tamil Nadu" }); // your company's state, for CGST/SGST vs IGST
   const db = pool;
 
+  const logService = createLogs({ db });
   const accessService = createAccess({ db });
+  const authService = createAuth({ db, secret: options.secret, deliverReset: options.deliverReset });
+  const auditService = createAudit({ db });
+  const settingService = createSettings({ db });
   const customerService = createCustomers({ db });
   const vendorService = createVendors({ db });
   const catalogService = createCatalog({ db });
@@ -107,18 +126,37 @@ export async function createErp(pool: Pool, session: (request: Request) => Promi
     customers: customerService.directory(),
     costSources: [purchasingService.projectCosts(), expenseService.projectCosts()],
   });
+  const dashboardService = createDashboard({
+    db,
+    tiles: erpTiles({ leads: leadService, enquiries: enquiryService, orders: orderService, invoicing: invoiceService, purchasing: purchasingService, expenses: expenseService, inventory: inventoryService }),
+    parallel: true, // a pg Pool runs the tiles' queries side by side
+    onTileError: (key, error) => logService.logger("dashboard").error(`Tile ${key} failed`, error),
+  });
   const cashflowService = createCashflow({ pool: pool as never, incomeProviders: [paymentService.cashflowIncome()] });
 
   /* 3. One HTTP handler for every module, e.g. app/api/erp/[...path]/route.ts exports GET/POST/PUT/PATCH/DELETE = handler. */
-  const handler = createHandler({
+  const signedIn = async (request: Request) => {
+    const s = await authService.verify(tokenFrom(request)); // the session cookie or Bearer token: never the URL or body
+    return s ? accessService.contextFor({ workspaceId: s.workspaceId, userId: s.userId, actor: s.user.email }) : null;
+  };
+  const api = createHandler({
     basePath: "/api/erp",
     async getContext(request) {
-      const s = await session(request); // from your auth: never from the URL or body
-      return s ? accessService.contextFor(s) : null;
+      const ctx = await signedIn(request);
+      if (ctx) return ctx;
+      // Someone not signed in may only reach the sign-in routes (login, forgot, reset).
+      return new URL(request.url).pathname.startsWith("/api/erp/auth/") ? { workspaceId: options.workspaceOf(request), permissions: [] } : null;
     },
+    // Unexpected errors are kept in the logs with their stack and request id.
+    onError: logService.errorReporter(),
     groups: [
       coreRoutes(pool),
       accessRoutes(accessService),
+      authRoutes(authService, { cookie: { secure: true } }),
+      logRoutes(logService),
+      auditRoutes(auditService),
+      settingRoutes(settingService),
+      dashboardRoutes(dashboardService),
       customerRoutes(customerService),
       vendorRoutes(vendorService),
       catalogRoutes(catalogService),
@@ -137,10 +175,18 @@ export async function createErp(pool: Pool, session: (request: Request) => Promi
     ],
   });
 
+  // Each request gets an id; refusals, failures and slow requests are logged.
+  const handler = logRequests(api, { logs: logService, who: signedIn });
+
   return {
     handler,
     services: {
       access: accessService,
+      auth: authService,
+      logs: logService,
+      audit: auditService,
+      settings: settingService,
+      dashboard: dashboardService,
       customers: customerService,
       vendors: vendorService,
       catalog: catalogService,

@@ -1,0 +1,20 @@
+{
+  "name": "@erp/logs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Application logs: request and error logs per workspace, with levels, request ids, secret scrubbing and clean-up of old entries.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

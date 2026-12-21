@@ -516,6 +516,152 @@ export const GUIDES: Guide[] = [
     rules: ["The administrator role always keeps every permission.", "Built-in roles can be changed but not removed.", "A role that people have can't be deleted."],
     terms: [{ term: "Permission", meaning: "Permission to do one thing, like “approve purchase orders”." }],
   },
+  {
+    module: "auth",
+    plain: "Signing in. Each person gets an account with their email and a password; signing in starts a session that lasts the working day. It locks an account after repeated wrong passwords and lets people reset a forgotten one.",
+    who: "Everyone signs in; the owner or administrator adds people and helps them when they are locked out.",
+    before: [],
+    after: [
+      { module: "access", why: "Once someone is signed in, their roles decide what they may do." },
+      { module: "audit", why: "Every sign-in, failed attempt and account change is written to the audit log." },
+    ],
+    record: "an account",
+    statuses: [
+      {
+        key: "active",
+        label: "Active",
+        meaning: "The person can sign in.",
+        main: true,
+        next: [
+          { to: "locked", how: "5 wrong passwords in a row lock it for 15 minutes." },
+          { to: "inactive", how: "An administrator switches the account off, for example when someone leaves." },
+        ],
+      },
+      {
+        key: "locked",
+        label: "Locked",
+        meaning: "Too many wrong passwords. Even the right password is refused until the lock ends.",
+        next: [
+          { to: "active", how: "Wait 15 minutes, or an administrator unlocks it." },
+          { to: "inactive", how: "An administrator switches it off." },
+        ],
+      },
+      {
+        key: "inactive",
+        label: "Switched off",
+        meaning: "The person can't sign in, and every session they had was ended. Their history stays.",
+        next: [{ to: "active", how: "An administrator switches it back on." }],
+      },
+    ],
+    actions: [
+      { name: "Sign in", meaning: "Email and password. You get a session that lasts 12 hours." },
+      { name: "Sign out", meaning: "Ends this session. “Sign out everywhere” ends all of them, for a lost phone." },
+      { name: "Change password", meaning: "Needs your current password. Your other sessions are signed out." },
+      { name: "Forgot password", meaning: "Sends a link to your email that lets you choose a new password once, within an hour." },
+      { name: "Add a person", meaning: "An administrator gives them a first password, which they change after signing in." },
+      { name: "Reset link", meaning: "An administrator makes a one-time link to hand to someone who can't get the email." },
+    ],
+    rules: [
+      "Passwords need at least 8 characters, with a letter and a digit.",
+      "A wrong email and a wrong password get the same message, so nobody can find out who has an account.",
+      "Passwords are stored only as a scrambled hash; nobody, not even an administrator, can read them.",
+      "A reset link works once and for one hour; asking for a new one cancels the old one.",
+      "You can't switch off your own account.",
+    ],
+    terms: [
+      { term: "Session", meaning: "Being signed in on one device. It ends when you sign out, after 12 hours, or when an administrator ends it." },
+      { term: "Token", meaning: "The proof of your session that the app keeps in a cookie. It is signed, so it can't be forged." },
+    ],
+  },
+  {
+    module: "dashboard",
+    plain: "The first screen after signing in: a few important numbers from across the business, such as money still to collect, orders in progress and stock running low, so you see what needs attention without opening each module.",
+    who: "The owner and managers, and anyone who wants a quick look.",
+    before: [
+      { module: "invoicing", why: "Money to collect and how much of it is overdue." },
+      { module: "sales-orders", why: "Orders in progress and the work they are worth." },
+      { module: "inventory", why: "Items running low and the value of stock." },
+      { module: "leads", why: "Open leads and how many are won." },
+      { module: "expenses", why: "Expenses waiting for approval." },
+    ],
+    after: [],
+    actions: [
+      { name: "See the dashboard", meaning: "Every tile you are allowed to see, worked out now." },
+      { name: "Choose your tiles", meaning: "Pick which tiles you see and in what order. Only your own dashboard changes." },
+      { name: "Set the default", meaning: "An administrator chooses the tiles everyone starts with." },
+      { name: "Go back to the default", meaning: "Throw away your own choice." },
+    ],
+    rules: [
+      "You see only the figures of the modules you are allowed to see.",
+      "If one figure can't be worked out, it says so and the others still show.",
+      "The dashboard only reads: nothing you do here changes a record.",
+    ],
+    terms: [{ term: "Tile", meaning: "One box on the dashboard with one number, a short note under it and a colour: green good, amber needs a look, red needs action." }],
+  },
+  {
+    module: "audit",
+    plain: "A diary the app keeps by itself: every time anyone creates, changes, approves, cancels or deletes something, it notes who, what and when. This module lets you read that diary in plain sentences, see the full story of one record, and download it.",
+    who: "The owner, accountants and auditors.",
+    before: [
+      { module: "core", why: "Every module writes to the audit log as part of each change." },
+      { module: "auth", why: "Sign-ins and failed attempts are written there too." },
+    ],
+    after: [],
+    actions: [
+      { name: "Search", meaning: "By module, person, action, document number or dates." },
+      { name: "History of a record", meaning: "Everything that ever happened to one order, invoice or customer, in order." },
+      { name: "Activity", meaning: "How much was done each day, and by whom." },
+      { name: "Download", meaning: "A spreadsheet (CSV) of what you searched for, for an auditor." },
+    ],
+    rules: [
+      "The audit log can't be edited or deleted, by anyone.",
+      "An entry is written in the same step as the change, so there is never a change without its entry.",
+      "Passwords are never written to it.",
+    ],
+    terms: [{ term: "Audit trail", meaning: "The record of who changed what and when, kept so mistakes and fraud can be traced." }],
+  },
+  {
+    module: "logs",
+    plain: "The app's own notebook for problems. When something fails or someone is refused, it writes a note with the time, the person and what went wrong, so whoever looks after the app can find and fix the cause.",
+    who: "Whoever looks after the app: the administrator or a developer.",
+    before: [],
+    after: [],
+    actions: [
+      { name: "Read the logs", meaning: "Newest first; filter by how serious, where it came from, words, or dates." },
+      { name: "Summary", meaning: "How many notes of each kind in the last day, and the errors that happen most." },
+      { name: "Follow one request", meaning: "Every note made while handling one click, by its request id." },
+      { name: "Clear old logs", meaning: "Remove notes older than some days, keeping the serious ones if you like." },
+    ],
+    rules: [
+      "Passwords, tokens and similar secrets are hidden before anything is written.",
+      "If the log can't be written, the work carries on anyway.",
+      "Each company sees only its own logs.",
+    ],
+    terms: [
+      { term: "Level", meaning: "How serious a note is: debug (detail for developers), info (normal), warn (worth a look, like a refused request) and error (something broke)." },
+      { term: "Request id", meaning: "A code given to each click or call, so all the notes it caused can be found together." },
+    ],
+  },
+  {
+    module: "settings",
+    plain: "Your company's details and preferences in one place: name, GSTIN, state, currency, when the financial year starts, time zone and date format. Each person also has a few settings of their own, such as how many rows a page shows.",
+    who: "The owner or administrator for company settings; everyone for their own.",
+    before: [],
+    after: [
+      { module: "invoicing", why: "The company's name, GSTIN and state go on invoices and decide CGST/SGST or IGST." },
+      { module: "audit", why: "Every change to a company setting is written to the audit log, with the old and new value." },
+    ],
+    actions: [
+      { name: "Change company settings", meaning: "Only people allowed to manage settings can." },
+      { name: "Change my settings", meaning: "Colours, rows per page and emails: only yours change." },
+      { name: "Back to default", meaning: "Undo a company setting to what the app started with." },
+    ],
+    rules: [
+      "Each value is checked: a GSTIN must have 15 characters in the right pattern, a time zone must be real, a choice must be one on the list.",
+      "A setting you haven't changed follows the app's default.",
+    ],
+    terms: [{ term: "GSTIN", meaning: "Your 15-character GST registration number. The first two digits are your state's code." }],
+  },
 ];
 
 export const guideFor = (module: string) => GUIDES.find((g) => g.module === module) ?? null;

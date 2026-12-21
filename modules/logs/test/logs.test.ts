@@ -1,0 +1,110 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createHandler, manifest as core, route, type Pool } from "@erp/core";
+import { createLogs, logRequests, logRoutes, manifest, scrub } from "@erp/logs";
+import { ctx, otherCtx, rejects, testDb } from "../../../test/db";
+
+describe("logs", () => {
+  let pool: Pool;
+  let logs: ReturnType<typeof createLogs>;
+
+  beforeEach(async () => {
+    pool = await testDb([core, manifest]);
+    logs = createLogs({ db: pool });
+  });
+
+  it("keeps entries per workspace, newest first, and drops debug by default", async () => {
+    const log = logs.logger("quotations", ctx);
+    await log.debug("Working out totals");
+    await log.info("Sent quotation", { quoteNo: "E-00001-1" });
+    await log.warn("Customer has no email");
+    await logs.logger("quotations", otherCtx).info("Elsewhere");
+    const { entries } = await logs.list(ctx);
+    expect(entries.map((e) => e.message)).toEqual(["Customer has no email", "Sent quotation"]);
+    expect(entries[1]!.data).toEqual({ quoteNo: "E-00001-1" });
+    expect(entries[1]!.actor).toBe(ctx.actor);
+  });
+
+  it("filters by lowest level, source, words and date, and pages", async () => {
+    const q = logs.logger("quotations", ctx);
+    const p = logs.logger("payments", ctx);
+    await q.info("one");
+    await q.error("two", new Error("boom"));
+    await p.warn("three");
+    expect((await logs.list(ctx, { level: "warn" })).entries.map((e) => e.message)).toEqual(["three", "two"]);
+    expect((await logs.list(ctx, { source: "quotations" })).entries).toHaveLength(2);
+    expect((await logs.list(ctx, { search: "THR" })).entries).toHaveLength(1);
+    expect((await logs.list(ctx, { to: "2000-01-01" })).entries).toHaveLength(0);
+    const page = await logs.list(ctx, { limit: 2 });
+    expect(page.next).toBe(page.entries[1]!.id);
+    expect((await logs.list(ctx, { before: page.next! })).entries.map((e) => e.message)).toEqual(["one"]);
+    const err = (await logs.list(ctx, { level: "error" })).entries[0]!;
+    expect(err.stack).toMatch(/Error: boom/);
+  });
+
+  it("never stores passwords or tokens", async () => {
+    await logs.logger("auth", ctx).info("Sign in", { email: "a@b.c", password: "hunter22", nested: { apiKey: "k", Authorization: "Bearer x" } });
+    const [e] = (await logs.list(ctx)).entries;
+    expect(e!.data).toEqual({ email: "a@b.c", password: "[hidden]", nested: { apiKey: "[hidden]", Authorization: "[hidden]" } });
+    expect(scrub("x".repeat(2000))).toHaveLength(1001);
+  });
+
+  it("never throws when the log can't be written", async () => {
+    const failed: unknown[] = [];
+    const broken = createLogs({ db: { query: () => Promise.reject(new Error("db down")), tx: () => Promise.reject(new Error("db down")) }, fallback: (e) => failed.push(e) });
+    await broken.logger("x", ctx).error("still fine");
+    expect(failed).toHaveLength(1);
+  });
+
+  it("summarises the last day and clears old entries", async () => {
+    const q = logs.logger("quotations", ctx);
+    await q.error("PDF failed");
+    await q.error("PDF failed");
+    await q.info("ok");
+    const s = await logs.summary(ctx);
+    expect(s.byLevel).toEqual({ debug: 0, info: 1, warn: 0, error: 2 });
+    expect(s.topErrors[0]).toMatchObject({ message: "PDF failed", count: 2 });
+    await pool.query("update lg_entries set at = now() - interval '40 days' where message = 'ok'");
+    await rejects(logs.purge(ctx, { olderThanDays: 0 }), /at least a day/);
+    expect(await logs.purge(ctx, { olderThanDays: 30, upToLevel: "info" })).toEqual({ removed: 1 });
+    expect((await logs.list(ctx)).entries).toHaveLength(2);
+  });
+
+  it("ties requests and their errors together, and sends the request id back", async () => {
+    const handler = createHandler({
+      basePath: "/api",
+      getContext: () => ({ ...ctx, permissions: ["logs.*"] }),
+      groups: [
+        logRoutes(logs),
+        {
+          prefix: "demo",
+          routes: [
+            route.post("ok", null, () => ({ fine: true })),
+            route.get("crash", null, () => {
+              throw new Error("Division by zero");
+            }),
+            route.get("secret", "nobody.has.this", () => 1),
+          ],
+        },
+      ],
+      onError: logs.errorReporter(),
+    });
+    const handle = logRequests(handler, { logs, who: () => ctx, record: "writes" });
+    const ok = await handle(new Request("http://x/api/demo/ok", { method: "POST", headers: { "content-type": "application/json", "x-request-id": "req-12345678" }, body: "{}" }));
+    expect(ok.headers.get("x-request-id")).toBe("req-12345678");
+    const crash = await handle(new Request("http://x/api/demo/crash"));
+    expect(crash.status).toBe(500);
+    const id = crash.headers.get("x-request-id")!;
+    await handle(new Request("http://x/api/demo/secret"));
+    await new Promise((r) => setTimeout(r, 20));
+    const tied = (await logs.list(ctx, { requestId: id })).entries;
+    expect(tied.map((e) => e.level).sort()).toEqual(["error", "error"]);
+    expect(tied.find((e) => e.source === "server")!.stack).toMatch(/Division by zero/);
+    const all = (await logs.list(ctx)).entries.map((e) => e.message);
+    expect(all).toContain("POST /api/demo/ok → 200 in " + all.find((m) => m.startsWith("POST"))!.split(" in ")[1]);
+    expect(all.some((m) => m.startsWith("GET /api/demo/secret → 403")), all.join("\n")).toBe(true);
+
+    // Over HTTP, a browser can send its own errors in.
+    const sent = await handle(new Request("http://x/api/logs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ level: "error", source: "browser", message: "Chart failed to draw" }) }));
+    expect(await sent.json()).toEqual({ saved: true });
+  });
+});

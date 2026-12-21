@@ -1,0 +1,22 @@
+{
+  "name": "@erp/auth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sign-in for the ERP: people's accounts, hashed passwords, sessions, lockout after wrong passwords and password resets.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*",
+    "bcryptjs": "^3.0.3",
+    "jose": "^6.3.1"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

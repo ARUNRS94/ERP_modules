@@ -3,30 +3,46 @@ import { expect, test } from "vitest";
 import type { Pool } from "@erp/core";
 import { createErp } from "./erp";
 
-test("every module migrates together, and a sale and a purchase run end to end over HTTP", async () => {
+test("every module migrates together, people sign in, and a sale and a purchase run end to end over HTTP", async () => {
   const pg = new PGlite();
   const query = (text: string, params?: unknown[]) => pg.query(text, params as any[]) as Promise<{ rows: any[] }>;
   const pool: Pool = { query, connect: async () => ({ query, release() {} }) };
-  const erp = await createErp(pool, async (request) => {
-    const user = request.headers.get("x-user");
-    return user ? { workspaceId: "acme", userId: user, timeZone: "Asia/Kolkata" } : null;
-  });
-  await erp.services.access.assign({ workspaceId: "acme", actor: "setup" }, "owner", ["admin"]);
-  await erp.services.access.assign({ workspaceId: "acme", actor: "setup" }, "clerk", ["viewer"]);
+  const erp = await createErp(pool, { secret: "an-example-secret-of-32-characters-or-more", workspaceOf: () => "acme" });
 
-  const call = async (method: string, path: string, body?: unknown, user = "owner") => {
-    const res = await erp.handler(
+  // The first administrator is made in a setup script; everyone else is added through the API.
+  const setup = { workspaceId: "acme", actor: "setup" };
+  const owner = await erp.services.auth.createUser(setup, { email: "owner@acme.test", name: "Owner", password: "owner-pass1", mustChangePassword: false });
+  await erp.services.access.assign(setup, owner.id, ["admin"]);
+
+  const send = (method: string, path: string, body?: unknown, token?: string) =>
+    erp.handler(
       new Request(`http://erp.test/api/erp/${path}`, {
         method,
         // Writes must be JSON (it blocks forged cross-site forms), so actions without data send {}.
-        headers: { "x-user": user, ...(method === "GET" || method === "DELETE" ? {} : { "content-type": "application/json" }) },
+        headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(method === "GET" || method === "DELETE" ? {} : { "content-type": "application/json" }) },
         body: method === "GET" || method === "DELETE" ? undefined : JSON.stringify(body ?? {}),
       }),
     );
+  const login = async (email: string, password: string) => {
+    const res = await send("POST", "auth/login", { email, password });
+    expect(res.headers.get("set-cookie")).toMatch(/HttpOnly/);
+    return ((await res.json()) as any).token as string;
+  };
+  const tokens: Record<string, string> = { owner: await login("owner@acme.test", "owner-pass1") };
+  const call = async (method: string, path: string, body?: unknown, user = "owner") => {
+    const res = await send(method, path, body, tokens[user]);
     return { status: res.status, data: (await res.json()) as any };
   };
 
-  expect((await erp.handler(new Request("http://erp.test/api/erp/customers"))).status).toBe(401);
+  // Not signed in: only the sign-in routes answer.
+  expect((await send("GET", "customers")).status).toBe(401);
+  expect((await send("POST", "auth/login", { email: "owner@acme.test", password: "wrong-pass1" })).status).toBe(401);
+  const clerk = (await call("POST", "auth/users", { email: "clerk@acme.test", name: "Clerk", password: "clerk-pass1" })).data;
+  await call("PUT", `access/users/${clerk.id}/roles`, { roles: ["viewer"] });
+  tokens.clerk = await login("clerk@acme.test", "clerk-pass1");
+  expect((await call("GET", "auth/session", undefined, "clerk")).data.user.mustChangePassword).toBe(true);
+  expect((await call("GET", "auth/users", undefined, "clerk")).status).toBe(200);
+  expect((await call("POST", "auth/users", { email: "x@acme.test", name: "X", password: "x-pass123" }, "clerk")).status).toBe(403);
   const customer = (await call("POST", "customers", { name: "Meera Interiors", state: "Tamil Nadu" })).data;
   expect((await call("POST", "customers", { name: "x" }, "clerk")).status).toBe(403);
   expect((await call("GET", "customers", undefined, "clerk")).status).toBe(200);
@@ -49,4 +65,19 @@ test("every module migrates together, and a sale and a purchase run end to end o
   expect((await call("GET", "inventory/stock")).data[0]).toMatchObject({ itemId: "ply", quantity: 10, value: 22000 });
   expect((await call("GET", `projects/${project.id}/costs`)).data).toMatchObject({ committed: 22000, forecast: 22000, margin: 37000 });
   expect((await call("GET", "core/audit")).data.length).toBeGreaterThan(5);
+
+  // The basics around the business modules.
+  await call("PUT", "settings", { "company.name": "Acme Interiors", "company.gstin": "33AABCM1234F1Z5" });
+  expect((await call("GET", "settings/values", undefined, "clerk")).data["company.name"]).toBe("Acme Interiors");
+  expect((await call("PUT", "settings", { "company.name": "Mine now" }, "clerk")).status).toBe(403);
+  const tiles = (await call("GET", "dashboard")).data.tiles;
+  expect(tiles.find((t: any) => t.key === "invoicing.receivable")).toMatchObject({ ok: true, value: 39000, unit: "money" });
+  expect(tiles.find((t: any) => t.key === "inventory.value")).toMatchObject({ ok: true, value: 22000 });
+  expect(tiles.every((t: any) => t.ok)).toBe(true);
+  const history = (await call("GET", `audit/history/order/${order.id}`)).data;
+  expect(history[0].summary).toBe("owner@acme.test created order SO-00001.");
+  expect((await call("GET", "audit?module=auth")).data.entries.some((e: any) => e.summary === "owner@acme.test failed to sign in (wrong password).")).toBe(true);
+  // The clerk's refused write was logged as a warning, with who and which request.
+  const warnings = (await call("GET", "logs?level=warn")).data.entries;
+  expect(warnings.some((e: any) => e.actor === "clerk@acme.test" && /PUT \/api\/erp\/settings → 403/.test(e.message))).toBe(true);
 });

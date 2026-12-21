@@ -4,13 +4,14 @@ import { marked } from "marked";
 import type { Pool } from "@erp/core";
 import { manifests, wire } from "./erp";
 
-export type Group = "sell" | "buy" | "money" | "base";
+export type Group = "sell" | "buy" | "money" | "base" | "admin";
 
 export const GROUPS: { key: Group; name: string; blurb: string }[] = [
   { key: "sell", name: "Selling", blurb: "From the first call to the delivered order." },
   { key: "buy", name: "Buying and making", blurb: "What you order, store, make and spend on." },
   { key: "money", name: "Money and projects", blurb: "What comes in, what goes out, and whether a job pays." },
   { key: "base", name: "Foundation", blurb: "Shared by every other module." },
+  { key: "admin", name: "Sign-in and housekeeping", blurb: "What every app needs around the business: signing in, settings, logs, the audit trail and a dashboard." },
 ];
 
 interface Info {
@@ -41,6 +42,11 @@ const INFO: Info[] = [
   { name: "access", title: "Access", group: "base", summary: "Roles and permissions per company, from admin to view-only.", from: "t3test, Freshmakers" },
   { name: "customers", title: "Customers", group: "base", summary: "Customers with GSTIN, addresses, payment terms and their sites.", from: "t3test, magu", doc: "CUST-00001" },
   { name: "vendors", title: "Vendors", group: "base", summary: "Vendors with bank and UPI details, the categories they supply and a rating.", from: "t3test, project_cost_tracker", doc: "VEN-0001" },
+  { name: "auth", title: "Sign-in", group: "admin", summary: "Accounts, hashed passwords, sessions you can end, a lock after repeated wrong passwords and one-time reset links.", from: "t3test, magu" },
+  { name: "dashboard", title: "Dashboard", group: "admin", summary: "Figures from any module as tiles: money to collect, orders in progress, stock running low. Each person picks their own.", from: "new, from the modules' reports" },
+  { name: "audit", title: "Audit log", group: "admin", summary: "Who changed what and when, in plain sentences: search it, see one record's history, count activity and export it.", from: "core's audit trail" },
+  { name: "logs", title: "Logs", group: "admin", summary: "What the app did and what went wrong, with request ids, errors with their stack, passwords hidden and old entries cleared.", from: "new" },
+  { name: "settings", title: "Settings", group: "admin", summary: "Company details (name, GSTIN, state, currency, financial year) and each person's own choices, checked and audited.", from: "t3test, magu" },
   { name: "catalog", title: "Catalog", group: "base", summary: "Items, categories, units, tax codes, variant attributes and price lists.", from: "magu, t3test, project_cost_tracker" },
 ];
 
@@ -136,7 +142,10 @@ export const moduleNamed = (name: string) => modules().find((m) => m.name === na
 export function readme(name: string): string {
   const md = readFileSync(join(root, "modules", name, "README.md"), "utf8").replace(/^# .*\n+/, "");
   const html = marked.parse(md, { async: false });
-  return html.replace(/href="(?:\.\.\/)?modules\/([\w-]+)"/g, 'href="/modules/$1"');
+  return html
+    .replace(/href="(?:\.\.\/)?modules\/([\w-]+)"/g, 'href="/modules/$1"')
+    .replace(/href="\.\.\/([\w-]+)"/g, 'href="/modules/$1"')
+    .replace(/href="\.\.\/\.\.\/([\w./-]+)"/g, `href="${GITHUB}/blob/main/$1"`);
 }
 
 export const GITHUB = "https://github.com/ARUNRS94/ERP_modules";

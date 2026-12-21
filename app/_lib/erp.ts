@@ -1,30 +1,48 @@
+import { randomBytes } from "node:crypto";
 import { accessRoutes, createAccess, manifest as access } from "@erp/access";
+import { auditRoutes, createAudit, manifest as auditLog } from "@erp/audit";
+import { authRoutes, createAuth, manifest as auth } from "@erp/auth";
 import { catalogRoutes, createCatalog, manifest as catalog } from "@erp/catalog";
 import { coreRoutes, createHandler, manifest as core, migrate, type ModuleManifest, type PaidLookup, type Pool, type RequestContext } from "@erp/core";
 import { createCustomers, customerRoutes, manifest as customers } from "@erp/customers";
+import { createDashboard, dashboardRoutes, manifest as dashboard } from "@erp/dashboard";
 import { createEnquiries, enquiryRoutes, manifest as enquiries } from "@erp/enquiries";
 import { createExpenses, expenseRoutes, manifest as expenses } from "@erp/expenses";
 import { createIndents, indentRoutes, manifest as indents } from "@erp/indents";
 import { createInventory, inventoryRoutes, manifest as inventory } from "@erp/inventory";
 import { createInvoicing, invoiceRoutes, manifest as invoicing } from "@erp/invoicing";
 import { createLeads, leadRoutes, manifest as leads } from "@erp/leads";
+import { createLogs, logRequests, logRoutes, manifest as logs } from "@erp/logs";
 import { createManufacturing, manufacturingRoutes, manifest as manufacturing } from "@erp/manufacturing";
 import { createPayments, paymentRoutes, manifest as payments } from "@erp/payments";
 import { createProjects, projectRoutes, manifest as projects } from "@erp/projects";
 import { createPurchasing, purchasingRoutes, manifest as purchasing } from "@erp/purchasing";
 import { createQuotations, quotationRoutes, manifest as quotations } from "@erp/quotations";
 import { createSalesOrders, salesOrderRoutes, manifest as salesOrders } from "@erp/sales-orders";
+import { createSettings, manifest as settings, settingRoutes } from "@erp/settings";
 import { createVendors, vendorRoutes, manifest as vendors } from "@erp/vendors";
+import { erpTiles } from "../../examples/tiles";
 
 /** Every module the demo runs, in the order they are listed. Cashflow has its own app and UI, so it is shown but not mounted. */
-export const manifests: ModuleManifest[] = [core, access, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects];
+export const manifests: ModuleManifest[] = [core, access, auth, logs, auditLog, settings, dashboard, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects];
+
+/*
+ * The demo's sessions only need to last as long as its in-memory database, so without AUTH_SECRET
+ * each server instance makes its own. A real app must set AUTH_SECRET.
+ */
+const secret = process.env.AUTH_SECRET ?? randomBytes(32).toString("hex");
 
 /** Builds the services and their route groups on a pool. Nothing touches the database until a service is called. */
 export function wire(pool: Pool) {
   const db = pool;
   const company = () => ({ state: "Tamil Nadu" });
 
+  const logService = createLogs({ db });
   const accessService = createAccess({ db });
+  // The demo sends no email, so "forgot password" only answers politely; an admin issues reset links instead.
+  const authService = createAuth({ db, secret });
+  const auditService = createAudit({ db });
+  const settingService = createSettings({ db });
   const customerService = createCustomers({ db });
   const vendorService = createVendors({ db });
   const catalogService = createCatalog({ db });
@@ -69,9 +87,19 @@ export function wire(pool: Pool) {
   const manufacturingService = createManufacturing({ db, stock: inventoryService.stockPort(), items: catalogService.directory(), targets: { "sales-order": orderService.productionTarget() } });
   const indentService = createIndents({ db, stock: inventoryService.stockPort(), approvalChain: ["manager"] });
   const projectService = createProjects({ db, customers: customerService.directory(), costSources: [purchasingService.projectCosts(), expenseService.projectCosts()] });
+  const dashboardService = createDashboard({
+    db,
+    tiles: erpTiles({ leads: leadService, enquiries: enquiryService, orders: orderService, invoicing: invoiceService, purchasing: purchasingService, expenses: expenseService, inventory: inventoryService }),
+    onTileError: (key, error) => logService.logger("dashboard").error(`Tile ${key} failed`, error),
+  });
 
   const services = {
     access: accessService,
+    auth: authService,
+    logs: logService,
+    audit: auditService,
+    settings: settingService,
+    dashboard: dashboardService,
     customers: customerService,
     vendors: vendorService,
     catalog: catalogService,
@@ -91,6 +119,11 @@ export function wire(pool: Pool) {
   const groups = [
     coreRoutes(pool),
     accessRoutes(accessService),
+    authRoutes(authService),
+    logRoutes(logService),
+    auditRoutes(auditService),
+    settingRoutes(settingService),
+    dashboardRoutes(dashboardService),
     customerRoutes(customerService),
     vendorRoutes(vendorService),
     catalogRoutes(catalogService),
@@ -116,7 +149,6 @@ export const demoCtx: RequestContext = { workspaceId: "demo", actor: "visitor@de
 /** The header the test bench sends so each browser works on its own data. */
 export const WORKSPACE_HEADER = "x-erp-workspace";
 
-/** The demo context for a request: its own workspace if it names a valid one. */
 /** Lets the test bench act as someone else (a manager approving), still as an admin. */
 export const ACTOR_HEADER = "x-erp-actor";
 
@@ -129,6 +161,12 @@ export function contextFor(request: Request): RequestContext {
     workspaceId: ws && /^[a-z0-9-]{3,40}$/.test(ws) ? ws : demoCtx.workspaceId,
     actor: actor && /^[a-z0-9._-]{1,40}@demo$/.test(actor) ? actor : demoCtx.actor,
   };
+}
+
+/** The demo's HTTP handler. Every change, refusal and failure is logged, so the logs module has something to show. */
+export function handlerFor(wired: ReturnType<typeof wire>) {
+  const api = createHandler({ basePath: "/api/erp", getContext: contextFor, groups: wired.groups, onError: wired.services.logs.errorReporter() });
+  return logRequests(api, { logs: wired.services.logs, who: contextFor, record: "writes" });
 }
 
 export type Erp = ReturnType<typeof wire> & { handler: (request: Request) => Promise<Response>; startedAt: string };
@@ -148,7 +186,7 @@ export function erp(): Promise<Erp> {
     const pool: Pool = { query, connect: async () => ({ query, release() {} }) };
     await migrate(pool, manifests);
     const wired = wire(pool);
-    const handler = createHandler({ basePath: "/api/erp", getContext: contextFor, groups: wired.groups });
+    const handler = handlerFor(wired);
     return { ...wired, handler, startedAt: new Date().toISOString() };
   })().catch((error) => {
     ready = null;
