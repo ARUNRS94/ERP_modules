@@ -33,6 +33,12 @@ The catalog site (`app/`) is live at https://erp-modules-chi.vercel.app. It list
 | [indents](modules/indents) | Material requests with a role-based approval chain and partial fulfilment | Freshmakers |
 | [projects](modules/projects) | Projects, budgets by cost head, tasks, committed/actual/forecast cost, margin, portfolio | project_cost_tracker, purplerings |
 | [cashflow](modules/cashflow) | Cash flow planner (weekly/monthly plan vs actual) with its own React UI | cashflow |
+| [warehouse](modules/warehouse) | Bins, batches with expiry, putaway, bin moves, FEFO pick lists | Freshmakers, magu |
+| [employees](modules/employees) | Employees, departments, designation tree, reporting lines, org chart, masked private details | Freshmakers, t3test |
+| [approvals](modules/approvals) | Approval chains for any record by amount: manager, role or person steps, inbox, hooks | Freshmakers, project_cost_tracker |
+| [payroll](modules/payroll) | Leave, attendance, salary structures, monthly runs with LOP, PF, ESI, PT, TDS, payslips | new |
+| [accounting](modules/accounting) | Chart of accounts, balanced journals, reversals, lock date, ledger, trial balance, P&L, balance sheet | t3test, cashflow |
+| [compliance](modules/compliance) | Risk register (likelihood × impact) and compliance calendar of GST/TDS/PF/ESI due dates | new |
 
 Around the business modules, the basics every app needs:
 
@@ -43,6 +49,9 @@ Around the business modules, the basics every app needs:
 | [dashboard](modules/dashboard) | Tiles of figures from any module, shown by permission, with a layout per person | new |
 | [audit](modules/audit) | Search, record history, activity and CSV export over the audit log every module writes, in plain sentences | core's audit trail |
 | [logs](modules/logs) | App logs and a problem log: short references people can quote, grouped failures, "report a problem", app errors, private values hidden | Freshmakers |
+| [notifications](modules/notifications) | In-app messages with pluggable email/WhatsApp channels and per-person choices | Freshmakers, magu |
+| [attachments](modules/attachments) | Files on any record, type-checked by content, size limits, no duplicates, safe downloads | t3test, project_cost_tracker |
+| [import-export](modules/import-export) | CSV templates, dry-run imports that save all or nothing with per-cell errors, CSV export | Freshmakers |
 
 ## How the modules fit together
 

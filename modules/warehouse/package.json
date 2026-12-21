@@ -1,0 +1,20 @@
+{
+  "name": "@erp/warehouse",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Warehouse bins, batches with expiry, putaway, moves and pick lists picked first-expiry-first-out.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

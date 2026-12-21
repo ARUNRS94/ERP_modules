@@ -1,0 +1,20 @@
+{
+  "name": "@erp/compliance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A risk register scored by likelihood and impact, and a compliance calendar of filings with due dates and proof.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

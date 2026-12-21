@@ -1,0 +1,20 @@
+{
+  "name": "@erp/accounting",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Double-entry accounting: chart of accounts, journals, ledgers, trial balance, profit and loss, balance sheet and a lock date.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

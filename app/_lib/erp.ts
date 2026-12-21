@@ -1,5 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { accessRoutes, createAccess, manifest as access } from "@erp/access";
+import { accountingRoutes, createAccounting, manifest as accounting } from "@erp/accounting";
+import { approvalRoutes, createApprovals, manifest as approvals } from "@erp/approvals";
+import { attachmentRoutes, createAttachments, manifest as attachments } from "@erp/attachments";
+import { complianceRoutes, createCompliance, manifest as compliance } from "@erp/compliance";
+import { createEmployees, employeeRoutes, manifest as employees } from "@erp/employees";
+import { createImportExport, importExportRoutes, manifest as importExport, type Target } from "@erp/import-export";
+import { createNotifications, manifest as notifications, notificationRoutes } from "@erp/notifications";
+import { createPayroll, manifest as payroll, payrollRoutes } from "@erp/payroll";
+import { createWarehouse, manifest as warehouse, warehouseRoutes } from "@erp/warehouse";
 import { auditRoutes, createAudit, manifest as auditLog } from "@erp/audit";
 import { authRoutes, createAuth, manifest as auth } from "@erp/auth";
 import { catalogRoutes, createCatalog, manifest as catalog } from "@erp/catalog";
@@ -24,7 +33,7 @@ import { createVendors, vendorRoutes, manifest as vendors } from "@erp/vendors";
 import { erpTiles } from "../../examples/tiles";
 
 /** Every module the demo runs, in the order they are listed. Cashflow has its own app and UI, so it is shown but not mounted. */
-export const manifests: ModuleManifest[] = [core, access, auth, logs, auditLog, settings, dashboard, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects];
+export const manifests: ModuleManifest[] = [core, access, auth, logs, auditLog, settings, dashboard, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects, notifications, attachments, importExport, employees, approvals, accounting, warehouse, compliance, payroll];
 
 /*
  * The demo's sessions only need to last as long as its in-memory database, so without AUTH_SECRET
@@ -87,6 +96,89 @@ export function wire(pool: Pool) {
   const manufacturingService = createManufacturing({ db, stock: inventoryService.stockPort(), items: catalogService.directory(), targets: { "sales-order": orderService.productionTarget() } });
   const indentService = createIndents({ db, stock: inventoryService.stockPort(), approvalChain: ["manager"] });
   const projectService = createProjects({ db, customers: customerService.directory(), costSources: [purchasingService.projectCosts(), expenseService.projectCosts()] });
+  const notificationService = createNotifications({ db });
+  const attachmentService = createAttachments({ db });
+  const employeeService = createEmployees({ db });
+  const people = employeeService.directory();
+  const approvalService = createApprovals({
+    db,
+    // "Manager" steps go to the requester's manager in the employees module, matched by email.
+    managerOf: async (q, ws, who) => {
+      const list = await people.list(q, ws);
+      const me = list.find((e) => e.email?.toLowerCase() === who);
+      return list.find((e) => e.id === me?.managerId)?.email ?? null;
+    },
+    notify: async (ctx, to, r) => {
+      if (to.person) await notificationService.send(ctx, { to: [to.person], kind: "approval", title: `${r.ref} needs your approval`, body: r.title, link: "/app/approvals" });
+    },
+  });
+  const accountingService = createAccounting({ db });
+  const warehouseService = createWarehouse({ db });
+  const complianceService = createCompliance({ db });
+  const payrollService = createPayroll({ db, people, poster: accountingService.poster() });
+  const targets: Target[] = [
+    {
+      key: "customers",
+      label: "Customers",
+      permission: "customers.manage",
+      fields: [
+        { key: "name", label: "Name", required: true, example: "Meera Interiors" },
+        { key: "contactPerson", label: "Contact person", example: "Meera" },
+        { key: "mobile", label: "Mobile", example: "98400 12345" },
+        { key: "email", label: "Email", type: "email", example: "meera@example.com" },
+        { key: "taxId", label: "GSTIN" },
+        { key: "state", label: "State", example: "Tamil Nadu" },
+        { key: "paymentTermsDays", label: "Days to pay", type: "int", example: "30" },
+      ],
+      create: (q, c, row) => customerService.withTx(q).create(c, row as never),
+      rows: async (c) => (await customerService.list(c, { limit: 500 })).map((x) => ({ ...x })),
+    },
+    {
+      key: "vendors",
+      label: "Vendors",
+      permission: "vendors.manage",
+      fields: [
+        { key: "name", label: "Name", required: true, example: "Sri Balaji Traders" },
+        { key: "contactPerson", label: "Contact person" },
+        { key: "mobile", label: "Mobile", example: "98410 54321" },
+        { key: "email", label: "Email", type: "email" },
+        { key: "taxId", label: "GSTIN" },
+        { key: "state", label: "State", example: "Tamil Nadu" },
+      ],
+      create: (q, c, row) => vendorService.withTx(q).create(c, row as never),
+      rows: async (c) => (await vendorService.list(c, { limit: 500 })).map((x) => ({ ...x })),
+    },
+    {
+      key: "items",
+      label: "Items",
+      permission: "catalog.manage",
+      fields: [
+        { key: "sku", label: "SKU", required: true, example: "CB-1KG" },
+        { key: "name", label: "Name", required: true, example: "Coffee beans 1kg" },
+        { key: "kind", label: "Kind", options: ["product", "material", "service"], example: "product" },
+        { key: "uom", label: "Unit", example: "nos" },
+        { key: "salePrice", label: "Sale price", type: "number", example: "650" },
+        { key: "purchasePrice", label: "Purchase price", type: "number", example: "480" },
+      ],
+      create: (q, c, row) => catalogService.withTx(q).items.create(c, row as never),
+      rows: async (c) => (await catalogService.items.list(c, { limit: 500 })).map((x) => ({ ...x })),
+    },
+    {
+      key: "employees",
+      label: "Employees",
+      permission: "employees.manage",
+      fields: [
+        { key: "name", label: "Name", required: true, example: "Asha Raman" },
+        { key: "email", label: "Email", type: "email", example: "asha@example.com" },
+        { key: "phone", label: "Phone", example: "98400 11111" },
+        { key: "location", label: "Location", example: "Chennai" },
+        { key: "joinDate", label: "Joined on", type: "date", example: "2025-04-01" },
+      ],
+      create: (q, c, row) => employeeService.withTx(q).create(c, row as never),
+      rows: async (c) => (await employeeService.list(c, { limit: 500 })).map((x) => ({ ...x })),
+    },
+  ];
+  const importExportService = createImportExport({ db, targets });
   const dashboardService = createDashboard({
     db,
     tiles: erpTiles({ leads: leadService, enquiries: enquiryService, orders: orderService, invoicing: invoiceService, purchasing: purchasingService, expenses: expenseService, inventory: inventoryService }),
@@ -115,6 +207,15 @@ export function wire(pool: Pool) {
     manufacturing: manufacturingService,
     indents: indentService,
     projects: projectService,
+    notifications: notificationService,
+    attachments: attachmentService,
+    importExport: importExportService,
+    employees: employeeService,
+    approvals: approvalService,
+    accounting: accountingService,
+    warehouse: warehouseService,
+    compliance: complianceService,
+    payroll: payrollService,
   };
   const groups = [
     coreRoutes(pool),
@@ -139,6 +240,15 @@ export function wire(pool: Pool) {
     manufacturingRoutes(manufacturingService),
     indentRoutes(indentService),
     projectRoutes(projectService),
+    notificationRoutes(notificationService),
+    attachmentRoutes(attachmentService),
+    importExportRoutes(importExportService),
+    employeeRoutes(employeeService),
+    approvalRoutes(approvalService),
+    accountingRoutes(accountingService),
+    warehouseRoutes(warehouseService),
+    complianceRoutes(complianceService),
+    payrollRoutes(payrollService),
   ];
   return { services, groups };
 }

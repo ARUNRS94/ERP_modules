@@ -1,0 +1,20 @@
+{
+  "name": "@erp/import-export",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CSV import with a dry run that checks every row by really writing it, and CSV export of any list.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

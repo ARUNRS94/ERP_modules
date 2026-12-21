@@ -1,0 +1,20 @@
+{
+  "name": "@erp/payroll",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Attendance, leave, salary structures and monthly payroll with PF, ESI, professional tax and TDS, and payslips.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

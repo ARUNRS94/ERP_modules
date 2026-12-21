@@ -1,0 +1,20 @@
+{
+  "name": "@erp/approvals",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Approval chains for any record: who approves, in order, by amount; an inbox for approvers.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

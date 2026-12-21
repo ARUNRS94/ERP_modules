@@ -1,0 +1,20 @@
+{
+  "name": "@erp/notifications",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "In-app notifications with read/unread, per-person preferences and pluggable email or SMS delivery.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

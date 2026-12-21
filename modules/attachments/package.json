@@ -1,0 +1,20 @@
+{
+  "name": "@erp/attachments",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Files and photos on any record, with type and size checks, content sniffing and a pluggable storage port.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

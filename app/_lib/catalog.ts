@@ -4,12 +4,14 @@ import { marked } from "marked";
 import type { Pool } from "@erp/core";
 import { manifests, wire } from "./erp";
 
-export type Group = "sell" | "buy" | "money" | "base" | "admin";
+export type Group = "sell" | "buy" | "money" | "people" | "control" | "base" | "admin";
 
 export const GROUPS: { key: Group; name: string; blurb: string }[] = [
   { key: "sell", name: "Selling", blurb: "From the first call to the delivered order." },
   { key: "buy", name: "Buying and making", blurb: "What you order, store, make and spend on." },
   { key: "money", name: "Money and projects", blurb: "What comes in, what goes out, and whether a job pays." },
+  { key: "people", name: "People and approvals", blurb: "Who works here, who approves what, leave, attendance and salaries." },
+  { key: "control", name: "Books and compliance", blurb: "The accounts an auditor reads, the risks you watch and the returns you must file." },
   { key: "base", name: "Foundation", blurb: "Shared by every other module." },
   { key: "admin", name: "Sign-in and housekeeping", blurb: "What every app needs around the business: signing in, settings, logs, the audit trail and a dashboard." },
 ];
@@ -47,6 +49,15 @@ const INFO: Info[] = [
   { name: "audit", title: "Audit log", group: "admin", summary: "Who changed what and when, in plain sentences: search it, see one record's history, count activity and export it.", from: "core's audit trail" },
   { name: "logs", title: "Logs", group: "admin", summary: "What went wrong and where: request logs, a problem list people can report into, short references to quote, private values hidden.", from: "Freshmakers" },
   { name: "settings", title: "Settings", group: "admin", summary: "Company details (name, GSTIN, state, currency, financial year) and each person's own choices, checked and audited.", from: "t3test, magu" },
+  { name: "warehouse", title: "Warehouse", group: "buy", summary: "Bins and shelves, batches with expiry dates, putaway, moves and pick lists that take the earliest expiry first.", from: "Freshmakers, magu", doc: "PK-0001" },
+  { name: "employees", title: "Employees", group: "people", summary: "People, departments, designations and who reports to whom, with an org chart and private details masked.", from: "Freshmakers, t3test", doc: "EMP-0001" },
+  { name: "approvals", title: "Approvals", group: "people", summary: "Who approves what, in order, by amount: a manager, a role or a named person, with an inbox for approvers.", from: "Freshmakers, project_cost_tracker" },
+  { name: "payroll", title: "Payroll", group: "people", summary: "Leave, attendance and monthly salaries with loss of pay, PF, ESI, professional tax and TDS, then payslips.", from: "new, for Indian staff" },
+  { name: "accounting", title: "Accounting", group: "control", summary: "Double-entry books: chart of accounts, journals that balance, ledgers, trial balance, profit & loss and balance sheet.", from: "t3test, cashflow", doc: "JV-2026-27-0001" },
+  { name: "compliance", title: "Risk and compliance", group: "control", summary: "A risk register scored likelihood × impact, and a calendar of GST, TDS, PF and ESI due dates you mark as filed.", from: "new" },
+  { name: "notifications", title: "Notifications", group: "admin", summary: "Messages to people inside the app (and by email or WhatsApp if you plug them in), with each person's choices.", from: "Freshmakers, magu" },
+  { name: "attachments", title: "Attachments", group: "admin", summary: "Files on any record (bills, photos, PDFs), checked to be what they claim, with a size limit and no duplicates.", from: "t3test, project_cost_tracker" },
+  { name: "import-export", title: "Import and export", group: "admin", summary: "Bring customers, vendors, items or staff in from a spreadsheet with a dry run first; download any list as CSV.", from: "Freshmakers" },
   { name: "catalog", title: "Catalog", group: "base", summary: "Items, categories, units, tax codes, variant attributes and price lists.", from: "magu, t3test, project_cost_tracker" },
 ];
 

@@ -9,6 +9,12 @@ import { PROJECT_STATUSES } from "@erp/projects";
 import { PO_FLOW } from "@erp/purchasing";
 import { REVISION_STATUSES } from "@erp/quotations";
 import { DEFAULT_FLOW, ORDER_STATUSES } from "@erp/sales-orders";
+import { REQUEST_STATUSES } from "@erp/approvals";
+import { JOURNAL_FLOW } from "@erp/accounting";
+import { RISK_FLOW } from "@erp/compliance";
+import { EMPLOYEE_FLOW } from "@erp/employees";
+import { RUN_FLOW } from "@erp/payroll";
+import { PICK_FLOW } from "@erp/warehouse";
 import { GUIDES, guideFor } from "./guides";
 import { modules } from "./catalog";
 
@@ -30,12 +36,18 @@ describe("module guides", () => {
     expect(keys("sales-orders")).toEqual([...ORDER_STATUSES].sort());
     expect(keys("auth")).toEqual([...ACCOUNT_STATES].sort());
     expect(keys("logs")).toEqual([...PROBLEM_STATES].sort());
+    expect(keys("approvals")).toEqual([...REQUEST_STATUSES].sort());
   });
 
   test("moves match the modules' status flows", () => {
     expect(moves("sales-orders")).toEqual(flow(DEFAULT_FLOW));
     expect(moves("purchasing")).toEqual(flow(PO_FLOW));
     expect(moves("expenses")).toEqual(flow(EXPENSE_FLOW));
+    expect(moves("accounting")).toEqual(flow(JOURNAL_FLOW));
+    expect(moves("compliance")).toEqual(flow(RISK_FLOW));
+    expect(moves("employees")).toEqual(flow(EMPLOYEE_FLOW));
+    expect(moves("payroll")).toEqual(flow(RUN_FLOW));
+    expect(moves("warehouse")).toEqual(flow(PICK_FLOW));
   });
 
   test("links point at real modules and statuses", () => {
