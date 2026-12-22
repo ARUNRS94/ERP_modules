@@ -1,0 +1,20 @@
+{
+  "name": "@erp/tenancy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Organizations (tenants) on one installation: members with owner/admin/member roles, invitations, ownership transfer, suspend and close, and finding an organization by its web address.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

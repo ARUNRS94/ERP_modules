@@ -7,6 +7,8 @@ import { complianceRoutes, createCompliance, manifest as compliance } from "@erp
 import { createEmployees, employeeRoutes, manifest as employees } from "@erp/employees";
 import { createImportExport, importExportRoutes, manifest as importExport, type Target } from "@erp/import-export";
 import { createNotifications, manifest as notifications, notificationRoutes } from "@erp/notifications";
+import { billingRoutes, createBilling, manifest as billing } from "@erp/billing";
+import { createTenancy, manifest as tenancy, tenancyRoutes } from "@erp/tenancy";
 import { createPayroll, manifest as payroll, payrollRoutes } from "@erp/payroll";
 import { createWarehouse, manifest as warehouse, warehouseRoutes } from "@erp/warehouse";
 import { auditRoutes, createAudit, manifest as auditLog } from "@erp/audit";
@@ -33,7 +35,7 @@ import { createVendors, vendorRoutes, manifest as vendors } from "@erp/vendors";
 import { erpTiles } from "../../examples/tiles";
 
 /** Every module the demo runs, in the order they are listed. Cashflow has its own app and UI, so it is shown but not mounted. */
-export const manifests: ModuleManifest[] = [core, access, auth, logs, auditLog, settings, dashboard, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects, notifications, attachments, importExport, employees, approvals, accounting, warehouse, compliance, payroll];
+export const manifests: ModuleManifest[] = [core, access, auth, logs, auditLog, settings, dashboard, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects, notifications, attachments, importExport, employees, approvals, accounting, warehouse, compliance, payroll, billing, tenancy];
 
 /*
  * The demo's sessions only need to last as long as its in-memory database, so without AUTH_SECRET
@@ -97,6 +99,9 @@ export function wire(pool: Pool) {
   const indentService = createIndents({ db, stock: inventoryService.stockPort(), approvalChain: ["manager"] });
   const projectService = createProjects({ db, customers: customerService.directory(), costSources: [purchasingService.projectCosts(), expenseService.projectCosts()] });
   const notificationService = createNotifications({ db });
+  const billingService = createBilling({ db, customers: customerService.directory() });
+  // Each demo workspace is its own installation, so visitors only see the organizations they made.
+  const tenancyService = createTenancy({ db, realmOf: (ctx) => ctx.workspaceId });
   const attachmentService = createAttachments({ db });
   const employeeService = createEmployees({ db });
   const people = employeeService.directory();
@@ -216,6 +221,8 @@ export function wire(pool: Pool) {
     warehouse: warehouseService,
     compliance: complianceService,
     payroll: payrollService,
+    billing: billingService,
+    tenancy: tenancyService,
   };
   const groups = [
     coreRoutes(pool),
@@ -249,6 +256,8 @@ export function wire(pool: Pool) {
     warehouseRoutes(warehouseService),
     complianceRoutes(complianceService),
     payrollRoutes(payrollService),
+    billingRoutes(billingService),
+    tenancyRoutes(tenancyService),
   ];
   return { services, groups };
 }

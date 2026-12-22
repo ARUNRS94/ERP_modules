@@ -37,7 +37,9 @@ export default function Home() {
                       {m.tables.length} {m.tables.length === 1 ? "table" : "tables"}
                       <br />
                       {m.live ? (
-                        <Link href={`/modules/${m.name}#bench-title`}>Test it ({m.routes.length} routes)</Link>
+                        <>
+                          <Link href={`/use/${m.name}`}>Use it</Link> · <Link href={`/modules/${m.name}#bench-title`}>Test it</Link>
+                        </>
                       ) : (
                         "Own app and UI"
                       )}

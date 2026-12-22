@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Archivo } from "next/font/google";
 import Link from "next/link";
 import { GITHUB } from "./_lib/catalog";
+import "@erp/ui/ui.css";
 import "./globals.css";
 
 // One family; its width axis does the work: expanded for document numbers, normal for reading.
@@ -25,7 +26,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </Link>
           <nav aria-label="Main">
             <Link href="/#modules">Modules</Link>
+            <Link href="/use">Use the modules</Link>
             <Link href="/test">Test the modules</Link>
+            <Link href="/ui">UI kit</Link>
             <Link href="/playground">Try the API</Link>
             <a href={GITHUB}>Source on GitHub</a>
           </nav>

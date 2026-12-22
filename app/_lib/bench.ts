@@ -115,7 +115,7 @@ export async function runStep(step: Step, vars: Vars, send: Send, body?: string)
   return { status, ms, data, ok: !problem, problem, saved };
 }
 
-const NUMBER_KEYS = ["invoiceNo", "orderNo", "quoteNo", "enquiryNo", "leadNo", "paymentNo", "poNo", "grnNo", "moNo", "indentNo", "expenseNo", "projectNo", "label", "code"];
+const NUMBER_KEYS = ["number", "ref", "invoiceNo", "orderNo", "quoteNo", "enquiryNo", "leadNo", "paymentNo", "poNo", "grnNo", "moNo", "indentNo", "expenseNo", "projectNo", "label", "code"];
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 /** What a response is about, in a few words: "INV-00001, ₹11,800, issued". */

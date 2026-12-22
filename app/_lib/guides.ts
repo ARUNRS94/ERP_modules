@@ -48,6 +48,77 @@ const GST = [
 
 export const GUIDES: Guide[] = [
   {
+    module: "billing",
+    plain: "For selling something people pay for every month or year: software, a maintenance contract, a membership. You set up plans; each customer subscribes to one, perhaps after a free trial. When a period ends the next bill is raised on its own, and an unpaid bill first marks the customer late and later cancels them.",
+    who: "The owner or accounts team; customers usually choose and change their plan themselves in your app.",
+    before: [{ module: "customers", why: "A subscription can be linked to a customer, to use their name and email." }],
+    after: [{ module: "tenancy", why: "Software sold by subscription usually gives each customer their own organization." }],
+    record: "a subscription",
+    statuses: [
+      { key: "trialing", label: "Free trial", meaning: "Using it for free until the trial ends. Nothing has been billed.", main: true, next: [{ to: "active", how: "The trial ends; the next renewal run raises the first bill." }, { to: "cancelled", how: "Cancel during the trial: it ends at once, with nothing to pay." }] },
+      { key: "active", label: "Active", meaning: "Paying. A bill is raised at the start of every period.", main: true, next: [{ to: "past_due", how: "A bill is still unpaid after its due date (7 days after it was raised)." }, { to: "paused", how: "Pause it: no bills until it resumes." }, { to: "cancelled", how: "Cancel: at the end of the period already paid for, or at once." }] },
+      { key: "past_due", label: "Late", meaning: "A bill is overdue. It still works, but it is chased.", next: [{ to: "active", how: "The overdue bills are paid." }, { to: "cancelled", how: "Still unpaid 30 days after the due date, or cancelled by hand." }] },
+      { key: "paused", label: "Paused", meaning: "On hold (a seasonal business). No bills are raised.", next: [{ to: "active", how: "Resume it: a new period starts that day, with its bill." }, { to: "cancelled", how: "Cancel it." }] },
+      { key: "cancelled", label: "Cancelled", meaning: "Ended. To come back, start a new subscription.", main: true, next: [] },
+    ],
+    actions: [
+      { name: "Plans", meaning: "A name, a price per seat, monthly or yearly, a free trial of some days, GST, what it includes and usage limits." },
+      { name: "Subscribe", meaning: "A customer starts a plan, with a number of seats." },
+      { name: "Change plan", meaning: "Move up or down, or change seats. The difference for the days left is billed now, or kept as credit for the next bill." },
+      { name: "Cancel or keep", meaning: "Cancel at the end of the period (and take it back if they change their mind), or at once." },
+      { name: "Run renewals", meaning: "Done every day: raises the bills that are due and chases late ones. Running it twice raises nothing new." },
+      { name: "Record usage", meaning: "Count what they use (invoices sent, GB stored) against the plan's limit." },
+      { name: "Pay or void a bill", meaning: "Mark a bill paid, or cancel one raised by mistake." },
+    ],
+    rules: [
+      "Each period is billed once, however often renewals run.",
+      "A customer can't have the same plan twice at once.",
+      "Changing between monthly and yearly credits the unused days and starts a new period that day.",
+      "Credit from a downgrade is taken off the next bills, before GST.",
+      "Existing subscribers keep their price when a plan's price changes, until they change plan.",
+      "A retired plan can't be chosen by new customers.",
+    ],
+    terms: [
+      { term: "MRR", meaning: "Monthly recurring revenue: what all paying subscriptions bring in each month, with yearly plans counted as a twelfth." },
+      { term: "Proration", meaning: "Charging only for the days left when someone changes plan part-way through a period." },
+      { term: "Seat", meaning: "One user (or unit) of a plan; the price is per seat." },
+    ],
+  },
+  {
+    module: "tenancy",
+    plain: "For one app that many companies use, each with their own separate data. Each company is an organization with its own web address (kaveri.yourapp.com). Whoever starts it owns it and can invite colleagues by email link, choosing who may manage the organization.",
+    who: "Owners and admins of each organization; the people who run the app look after all of them.",
+    before: [{ module: "auth", why: "People sign in before they start or join an organization." }],
+    after: [
+      { module: "access", why: "Inside an organization, roles decide what each member may do." },
+      { module: "billing", why: "Each organization can have its own subscription." },
+    ],
+    record: "an organization",
+    statuses: [
+      { key: "active", label: "Open", meaning: "In use. Its members can sign in to it.", main: true, next: [{ to: "suspended", how: "The people who run the app suspend it (unpaid, misuse)." }, { to: "closed", how: "An owner closes it, typing its web address to confirm." }] },
+      { key: "suspended", label: "Suspended", meaning: "Nobody can use it for now. Its data is kept.", next: [{ to: "active", how: "The people who run the app reopen it." }, { to: "closed", how: "An owner closes it." }] },
+      { key: "closed", label: "Closed", meaning: "Shut by its owner. Its data is kept, and open invitations are cancelled.", main: true, next: [{ to: "active", how: "The people who run the app reopen it." }] },
+    ],
+    actions: [
+      { name: "Start an organization", meaning: "A name and a web address; you become its owner." },
+      { name: "Invite", meaning: "By email, as an owner, admin or member. The link works once, for 7 days, and only for that email." },
+      { name: "Change roles or remove", meaning: "Owners and admins manage members." },
+      { name: "Hand over ownership", meaning: "Make another member the owner; you stay on as an admin." },
+      { name: "Leave or close", meaning: "Leave an organization, or (as owner) close it." },
+    ],
+    rules: [
+      "There is always at least one owner: the last owner can't leave, be removed or lose the role.",
+      "Only owners make, change or remove owners. Admins manage everyone else.",
+      "Someone who isn't a member is told the organization doesn't exist.",
+      "Some web addresses (www, admin, api…) are kept for the app itself.",
+      "Each organization's data is kept apart by its id, in every module.",
+    ],
+    terms: [
+      { term: "Tenant", meaning: "One customer company using a shared app, with its own private data." },
+      { term: "Owner, admin, member", meaning: "Owners can do everything, including closing it; admins manage members; members just use it." },
+    ],
+  },
+  {
     module: "leads",
     plain: "A lead is someone who might buy from you: a call, an Instagram message, a walk-in. This module keeps the list of them, reminds you to follow up, and shows how many turn into customers.",
     who: "Sales people and the owner.",
@@ -512,9 +583,21 @@ export const GUIDES: Guide[] = [
     actions: [
       { name: "Roles", meaning: "A named set of permissions, like “Site lead: see orders, raise indents”." },
       { name: "Give roles", meaning: "Assign one or more roles to a person." },
+      { name: "Who can?", meaning: "Pick a permission, such as paying vendors, and see every role and person that has it." },
+      { name: "Duty rules", meaning: "Two things one person must not do alone, like adding vendors and paying them. Suggested rules are ready to add." },
+      { name: "Rule breakers", meaning: "People whose roles already break a rule (roles given before the rule was added)." },
     ],
-    rules: ["The administrator role always keeps every permission.", "Built-in roles can be changed but not removed.", "A role that people have can't be deleted."],
-    terms: [{ term: "Permission", meaning: "Permission to do one thing, like “approve purchase orders”." }],
+    rules: [
+      "The administrator role always keeps every permission.",
+      "Built-in roles can be changed but not removed.",
+      "A role that people have can't be deleted.",
+      "Giving someone roles that together break a duty rule is refused, and so is changing a role so that someone who has it would break one.",
+      "Administrators hold everything by design and are left out of duty rules; the audit log records what they do.",
+    ],
+    terms: [
+      { term: "Permission", meaning: "Permission to do one thing, like “approve purchase orders”." },
+      { term: "Separation of duties", meaning: "Splitting risky work between two people, so no one can, say, invent a vendor and pay them." },
+    ],
   },
   {
     module: "auth",
@@ -560,6 +643,9 @@ export const GUIDES: Guide[] = [
       { name: "Forgot password", meaning: "Sends a link to your email that lets you choose a new password once, within an hour." },
       { name: "Add a person", meaning: "An administrator gives them a first password, which they change after signing in." },
       { name: "Reset link", meaning: "An administrator makes a one-time link to hand to someone who can't get the email." },
+      { name: "Two-step sign-in", meaning: "Add the account to an authenticator app on your phone. After the password, it asks for the 6-digit code the app shows." },
+      { name: "Recovery codes", meaning: "Eight one-time codes you get when turning two-step on, for when the phone is lost." },
+      { name: "API keys", meaning: "A long secret that lets another program (a Tally sync, a script) act as you. You see it once." },
     ],
     rules: [
       "Passwords need at least 8 characters, with a letter and a digit.",
@@ -567,10 +653,14 @@ export const GUIDES: Guide[] = [
       "Passwords are stored only as a scrambled hash; nobody, not even an administrator, can read them.",
       "A reset link works once and for one hour; asking for a new one cancels the old one.",
       "You can't switch off your own account.",
+      "A code from the app works once, and only for about a minute. Wrong codes count towards the lock like wrong passwords.",
+      "An API key can do what its owner can, but can't change passwords, two-step sign-in or keys. Switching the owner off stops their keys too.",
+      "Only scrambled copies of keys, recovery codes and reset links are kept.",
     ],
     terms: [
       { term: "Session", meaning: "Being signed in on one device. It ends when you sign out, after 12 hours, or when an administrator ends it." },
       { term: "Token", meaning: "The proof of your session that the app keeps in a cookie. It is signed, so it can't be forged." },
+      { term: "Authenticator app", meaning: "A phone app (Google Authenticator, Microsoft Authenticator, 1Password…) that shows a new 6-digit code every 30 seconds." },
     ],
   },
   {

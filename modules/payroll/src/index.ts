@@ -419,7 +419,9 @@ export function createPayroll(options: PayrollOptions) {
       const d = z.object({ id: z.uuid().optional(), code: z.string().trim().toUpperCase().regex(/^[A-Z]{1,6}$/, "Use a short code such as CL."), name: z.string().trim().min(1, "Name the leave.").max(60), daysPerYear: z.number().min(0).max(366), paid: z.boolean().default(true) }).parse(input);
       return db.tx(async (q) => {
         const same = await leaveTypes.one(q, { workspaceId: ctx.workspaceId, code: d.code });
-        if (same && same.id !== d.id) throw conflict(`Leave type ${d.code} already exists.`);
+        if (same && d.id && same.id !== d.id) throw conflict(`Leave type ${d.code} already exists.`);
+        // Saving a code that exists updates it.
+        if (same && !d.id) d.id = same.id;
         const lt = d.id
           ? (await leaveTypes.update(q, { workspaceId: ctx.workspaceId, id: d.id }, { code: d.code, name: d.name, daysPerYear: d.daysPerYear, paid: d.paid }))[0]
           : await leaveTypes.insert(q, { workspaceId: ctx.workspaceId, code: d.code, name: d.name, daysPerYear: d.daysPerYear, paid: d.paid });

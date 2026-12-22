@@ -296,13 +296,15 @@ export function createAccounting(options: { db: Pool | Db }) {
       return accounts.find(db, { workspaceId: ctx.workspaceId }, { orderBy: "code" });
     },
 
-    /** Adds the standard chart if the books have no accounts yet. */
+    /** Adds the standard chart's accounts that are missing (by code or key); safe to run again. */
     async setupChart(ctx: Ctx) {
       return db.tx(async (q) => {
-        const have = await accounts.find(q, { workspaceId: ctx.workspaceId }, { limit: 1 });
-        if (have.length) throw conflict("The chart of accounts is already set up.");
-        for (const a of STANDARD_CHART) await accounts.insert(q, { workspaceId: ctx.workspaceId, ...a, key: a.key ?? null, active: true });
-        await audit(q, ctx, { module: "accounting", entity: "chart", action: "create", details: { accounts: STANDARD_CHART.length } });
+        const have = await accounts.find(q, { workspaceId: ctx.workspaceId });
+        const codes = new Set(have.map((a) => a.code));
+        const keys = new Set(have.map((a) => a.key).filter(Boolean));
+        const missing = STANDARD_CHART.filter((a) => !codes.has(a.code) && !(a.key && keys.has(a.key)));
+        for (const a of missing) await accounts.insert(q, { workspaceId: ctx.workspaceId, ...a, key: a.key ?? null, active: true });
+        if (missing.length) await audit(q, ctx, { module: "accounting", entity: "chart", action: "create", details: { accounts: missing.length } });
         return accounts.find(q, { workspaceId: ctx.workspaceId }, { orderBy: "code" });
       });
     },

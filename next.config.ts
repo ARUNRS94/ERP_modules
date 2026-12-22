@@ -1,9 +1,10 @@
+import { readdirSync } from "node:fs";
 import type { NextConfig } from "next";
 
-const modules = ["access", "catalog", "core", "customers", "enquiries", "expenses", "indents", "inventory", "invoicing", "leads", "manufacturing", "payments", "projects", "purchasing", "quotations", "sales-orders", "vendors"];
+// Every folder under modules/ is a workspace package that ships TypeScript source.
+const modules = readdirSync("modules", { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 
 const config: NextConfig = {
-  // The modules ship TypeScript source.
   transpilePackages: modules.map((m) => `@erp/${m}`),
   // PGlite loads its WebAssembly Postgres from its own folder, so it must not be bundled.
   serverExternalPackages: ["@electric-sql/pglite"],

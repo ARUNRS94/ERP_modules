@@ -21,7 +21,7 @@ describe("accounting", () => {
     await rejects(gl.create(ctx, { narration: "x", lines: [{ account: "cash", debit: 10 }, { account: "sales", credit: 9 }] }), /must be equal\. The difference is 1/);
     await rejects(gl.create(ctx, { narration: "x", lines: [{ account: "cash", debit: 10, credit: 10 }, { account: "sales", credit: 0 }] }), /not both/);
     await rejects(gl.create(ctx, { narration: "x", lines: [{ account: "nope", debit: 1 }, { account: "sales", credit: 1 }] }), /no account "nope"/);
-    await rejects(gl.setupChart(ctx), /already set up/);
+    expect((await gl.setupChart(ctx)).length).toBe(21); // running it again adds nothing
   });
 
   it("drafts, posts and numbers journals; posted ones only reverse", async () => {

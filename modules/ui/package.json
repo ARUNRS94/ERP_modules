@@ -1,0 +1,19 @@
+{
+  "name": "@erp/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Screens kit for the ERP modules: components, effects and transitions in one stylesheet and a few React components.",
+  "exports": {
+    ".": "./src/index.tsx",
+    "./gallery": "./src/gallery.ts",
+    "./ui.css": "./src/ui.css"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "react": ">=19"
+  }
+}

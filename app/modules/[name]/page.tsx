@@ -63,6 +63,15 @@ export default async function ModulePage({ params }: { params: Promise<{ name: s
         </dl>
       </header>
 
+      {m.live && (
+        <p className="use-cta">
+          <Link className="ui-btn" href={`/use/${m.name}`}>
+            Open the {m.title.toLowerCase()} screens
+          </Link>
+          <span className="muted">Click through it like an app, with your own practice data.</span>
+        </p>
+      )}
+
       <nav className="toc" aria-label="On this page">
         <span className="muted">On this page:</span>
         {toc.map(([href, label]) => (
