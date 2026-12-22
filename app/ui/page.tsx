@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { KINDS, PIECES } from "@erp/ui/gallery";
 import { GITHUB } from "../_lib/catalog";
 import { Gallery, Specimen } from "./Gallery";
@@ -28,6 +29,7 @@ export default function UiKit() {
           <p className="kit-install">
             <code>import &quot;@erp/ui/ui.css&quot;</code>
             <a href={`${GITHUB}/tree/main/modules/ui`}>The package on GitHub</a>
+            <Link href="/ui/motion">Motion reference</Link>
           </p>
         </div>
         <Specimen />
