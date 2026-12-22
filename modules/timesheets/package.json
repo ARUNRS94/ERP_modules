@@ -1,0 +1,20 @@
+{
+  "name": "@erp/timesheets",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Time entries and timers against projects, weekly sheets with approval, rates, utilization and labour cost for projects.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

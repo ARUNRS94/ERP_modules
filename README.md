@@ -27,11 +27,14 @@ The catalog site (`app/`) is live at https://erp-modules-chi.vercel.app. It list
 | [invoicing](modules/invoicing) | GST invoices from orders (partial), direct invoices, advance applied, cancel and re-issue, aging | t3test, magu |
 | [payments](modules/payments) | Receipts and payouts against any document, voids, duplicate checks, party ledger | t3test, magu |
 | [purchasing](modules/purchasing) | Purchase orders with approval, goods receipts (GRN) with damage, vendor balances | t3test, purplerings |
+| [crm](modules/crm) | Contacts, deals through stages with a chance of winning, calls and tasks, agenda, weighted pipeline, monthly forecast, deals gone quiet | new |
+| [helpdesk](modules/helpdesk) | Support tickets with response-time targets by priority, replies and internal notes, canned replies, pause while waiting, auto-close, ratings | new |
 | [expenses](modules/expenses) | Expenses and vendor bills with approval, PO linking, summaries | project_cost_tracker, purplerings, magu |
 | [inventory](modules/inventory) | Locations, moving-average stock, ledger, transfers, adjustments, counts, reorder levels | magu, Freshmakers |
 | [manufacturing](modules/manufacturing) | BOMs, manufacturing orders with stages, material use from stock, output to orders | magu |
 | [indents](modules/indents) | Material requests with a role-based approval chain and partial fulfilment | Freshmakers |
 | [projects](modules/projects) | Projects, budgets by cost head, tasks, committed/actual/forecast cost, margin, portfolio | project_cost_tracker, purplerings |
+| [timesheets](modules/timesheets) | Hours on projects by day or timer, weekly sheets with approval, rates, utilization; approved hours become project labour cost | new |
 | [cashflow](modules/cashflow) | Cash flow planner (weekly/monthly plan vs actual) with its own React UI | cashflow |
 | [warehouse](modules/warehouse) | Bins, batches with expiry, putaway, bin moves, FEFO pick lists | Freshmakers, magu |
 | [employees](modules/employees) | Employees, departments, designation tree, reporting lines, org chart, masked private details | Freshmakers, t3test |
@@ -55,7 +58,7 @@ Around the business modules, the basics every app needs:
 | [attachments](modules/attachments) | Files on any record, type-checked by content, size limits, no duplicates, safe downloads | t3test, project_cost_tracker |
 | [import-export](modules/import-export) | CSV templates, dry-run imports that save all or nothing with per-cell errors, CSV export | Freshmakers |
 
-For the screens, [ui](modules/ui) (`@erp/ui`) holds the components, effects, transitions and illustrations the demo site is built from. See them all at `/ui`.
+For the screens, [ui](modules/ui) (`@erp/ui`) holds the components, effects, transitions and illustrations the demo site is built from, and eight looks (neumorphism, soft UI, glass, clay, neo-brutalism, aurora, skeuomorphism, dark neon) that restyle any screen wrapped in `<Look>`. See them all at `/ui`.
 
 ## How the modules fit together
 

@@ -1,0 +1,20 @@
+{
+  "name": "@erp/helpdesk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Support tickets with SLA deadlines by priority, replies and internal notes, canned replies, satisfaction ratings and auto-close.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

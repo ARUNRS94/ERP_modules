@@ -8,6 +8,9 @@ import { createEmployees, employeeRoutes, manifest as employees } from "@erp/emp
 import { createImportExport, importExportRoutes, manifest as importExport, type Target } from "@erp/import-export";
 import { createNotifications, manifest as notifications, notificationRoutes } from "@erp/notifications";
 import { billingRoutes, createBilling, manifest as billing } from "@erp/billing";
+import { createCrm, crmRoutes, manifest as crm } from "@erp/crm";
+import { createHelpdesk, helpdeskRoutes, manifest as helpdesk } from "@erp/helpdesk";
+import { createTimesheets, manifest as timesheets, timesheetRoutes } from "@erp/timesheets";
 import { createTenancy, manifest as tenancy, tenancyRoutes } from "@erp/tenancy";
 import { createPayroll, manifest as payroll, payrollRoutes } from "@erp/payroll";
 import { createWarehouse, manifest as warehouse, warehouseRoutes } from "@erp/warehouse";
@@ -35,7 +38,7 @@ import { createVendors, vendorRoutes, manifest as vendors } from "@erp/vendors";
 import { erpTiles } from "../../examples/tiles";
 
 /** Every module the demo runs, in the order they are listed. Cashflow has its own app and UI, so it is shown but not mounted. */
-export const manifests: ModuleManifest[] = [core, access, auth, logs, auditLog, settings, dashboard, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects, notifications, attachments, importExport, employees, approvals, accounting, warehouse, compliance, payroll, billing, tenancy];
+export const manifests: ModuleManifest[] = [core, access, auth, logs, auditLog, settings, dashboard, customers, vendors, catalog, leads, enquiries, quotations, salesOrders, invoicing, payments, purchasing, expenses, inventory, manufacturing, indents, projects, notifications, attachments, importExport, employees, approvals, accounting, warehouse, compliance, payroll, billing, tenancy, crm, helpdesk, timesheets];
 
 /*
  * The demo's sessions only need to last as long as its in-memory database, so without AUTH_SECRET
@@ -97,9 +100,22 @@ export function wire(pool: Pool) {
   });
   const manufacturingService = createManufacturing({ db, stock: inventoryService.stockPort(), items: catalogService.directory(), targets: { "sales-order": orderService.productionTarget() } });
   const indentService = createIndents({ db, stock: inventoryService.stockPort(), approvalChain: ["manager"] });
-  const projectService = createProjects({ db, customers: customerService.directory(), costSources: [purchasingService.projectCosts(), expenseService.projectCosts()] });
+  // Timesheets log time to projects, and projects count approved hours as labour cost.
+  let projectService!: ReturnType<typeof createProjects>;
+  const timesheetService = createTimesheets({
+    db,
+    projects: {
+      async get(_q, workspaceId, id) {
+        const p = await projectService.get({ workspaceId, actor: null }, id).catch(() => null);
+        return p && { id: p.id, name: `${p.code} ${p.name}`, open: p.status === "planning" || p.status === "active" };
+      },
+    },
+  });
+  projectService = createProjects({ db, customers: customerService.directory(), costSources: [purchasingService.projectCosts(), expenseService.projectCosts(), timesheetService.projectCosts()] });
   const notificationService = createNotifications({ db });
   const billingService = createBilling({ db, customers: customerService.directory() });
+  const crmService = createCrm({ db, customers: customerService.directory() });
+  const helpdeskService = createHelpdesk({ db, customers: customerService.directory() });
   // Each demo workspace is its own installation, so visitors only see the organizations they made.
   const tenancyService = createTenancy({ db, realmOf: (ctx) => ctx.workspaceId });
   const attachmentService = createAttachments({ db });
@@ -223,6 +239,9 @@ export function wire(pool: Pool) {
     payroll: payrollService,
     billing: billingService,
     tenancy: tenancyService,
+    crm: crmService,
+    helpdesk: helpdeskService,
+    timesheets: timesheetService,
   };
   const groups = [
     coreRoutes(pool),
@@ -258,6 +277,9 @@ export function wire(pool: Pool) {
     payrollRoutes(payrollService),
     billingRoutes(billingService),
     tenancyRoutes(tenancyService),
+    crmRoutes(crmService),
+    helpdeskRoutes(helpdeskService),
+    timesheetRoutes(timesheetService),
   ];
   return { services, groups };
 }

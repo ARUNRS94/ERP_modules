@@ -17,6 +17,9 @@ import { RUN_FLOW } from "@erp/payroll";
 import { PICK_FLOW } from "@erp/warehouse";
 import { SUBSCRIPTION_FLOW } from "@erp/billing";
 import { ORG_FLOW } from "@erp/tenancy";
+import { DEAL_FLOW } from "@erp/crm";
+import { TICKET_FLOW } from "@erp/helpdesk";
+import { SHEET_FLOW } from "@erp/timesheets";
 import { GUIDES, guideFor } from "./guides";
 import { modules } from "./catalog";
 
@@ -52,6 +55,9 @@ describe("module guides", () => {
     expect(moves("warehouse")).toEqual(flow(PICK_FLOW));
     expect(moves("billing")).toEqual(flow(SUBSCRIPTION_FLOW));
     expect(moves("tenancy")).toEqual(flow(ORG_FLOW));
+    expect(moves("crm")).toEqual(flow(DEAL_FLOW));
+    expect(moves("helpdesk")).toEqual(flow(TICKET_FLOW));
+    expect(moves("timesheets")).toEqual(flow(SHEET_FLOW));
   });
 
   test("links point at real modules and statuses", () => {

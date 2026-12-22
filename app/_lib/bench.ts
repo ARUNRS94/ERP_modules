@@ -78,7 +78,7 @@ export async function runStep(step: Step, vars: Vars, send: Send, body?: string)
   let status: number;
   let data: unknown;
   try {
-    ({ status, data } = await send(step.method, path, payload, step.as));
+    ({ status, data } = await send(step.method, path, payload, step.as ? fill(step.as, vars) : undefined));
   } catch (e) {
     return fail(`The request didn't reach the server: ${(e as Error).message}`);
   }

@@ -7,13 +7,27 @@
  */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
+import { ripple } from "./motion";
+
+export * from "./motion";
+
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 /* ---------- Buttons ---------- */
 
-export function Button({ variant = "primary", size, busy, children, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" | "ghost"; size?: "small"; busy?: boolean }) {
+export function Button({ variant = "primary", size, busy, ripple: inked, children, className, onPointerDown, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "danger" | "ghost"; size?: "small"; busy?: boolean; /** A ripple spreads from where it was pressed. */ ripple?: boolean }) {
   return (
-    <button type="button" {...rest} disabled={rest.disabled || busy} aria-busy={busy || undefined} className={cx("ui-btn", variant !== "primary" && `ui-btn--${variant}`, size && `ui-btn--${size}`, className)}>
+    <button
+      type="button"
+      {...rest}
+      onPointerDown={(e) => {
+        if (inked) ripple(e);
+        onPointerDown?.(e);
+      }}
+      disabled={rest.disabled || busy}
+      aria-busy={busy || undefined}
+      className={cx("ui-btn", variant !== "primary" && `ui-btn--${variant}`, size && `ui-btn--${size}`, inked && "ui-ripple", className)}
+    >
       {busy && <span className="ui-spinner" aria-hidden />}
       {children}
     </button>
@@ -472,3 +486,27 @@ export function Timeline({ items }: { items: { title: ReactNode; meta?: ReactNod
 
 /** Formats rupees the Indian way: ₹1,23,456.50. */
 export const inr = (n: unknown) => (typeof n === "number" ? `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—");
+
+/* ---------- Switch ---------- */
+
+/** An on/off setting that takes effect at once (no Save button). Use a checkbox inside forms that are saved. */
+export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: ReactNode; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} className="ui-switch" disabled={disabled} onClick={() => onChange(!checked)}>
+      <span className="ui-switch-track" aria-hidden="true">
+        <span className="ui-switch-knob" />
+      </span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/* ---------- Looks ---------- */
+
+/** Whole-surface styles. Everything from this kit inside a <Look> takes it on: cards, buttons, inputs, switches, pills, tabs, tables. */
+export const LOOKS = ["neu", "soft", "glass", "clay", "brutal", "aurora", "skeuo", "neon"] as const;
+export type LookName = (typeof LOOKS)[number];
+
+export function Look({ name, className, children }: { name: LookName; className?: string; children: ReactNode }) {
+  return <div className={cx("ui-look", `ui-look--${name}`, className)}>{children}</div>;
+}

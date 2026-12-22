@@ -1,0 +1,20 @@
+{
+  "name": "@erp/crm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Contacts, deals through stages you choose, calls, emails, meetings and tasks, a weighted pipeline and forecast.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@erp/core": "*"
+  },
+  "peerDependencies": {
+    "zod": ">=4"
+  }
+}

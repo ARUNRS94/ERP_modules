@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Accordion, Button, Card, CountUp, DataTable, Drawer, EmptyState, Field, Illustration, inr, Modal, Pill, Progress, Pulse, Skeleton, Stamp, Steps, Tabs, Tick, Timeline, Toaster, Tooltip, useToast, type Art } from "@erp/ui";
+import { Accordion, Button, Card, CountUp, DataTable, Drawer, EmptyState, Field, Illustration, inr, Look, LOOKS, Modal, Pill, Progress, Pulse, Skeleton, Stamp, Steps, Switch, Tabs, Tick, Timeline, Toaster, Tooltip, useToast, type Art, type LookName } from "@erp/ui";
 import { KINDS, PIECES, type Kind, type Piece } from "@erp/ui/gallery";
+import { MicroDemo } from "./Micro";
 
 const FLOW = [
   { key: "draft", label: "Draft" },
@@ -24,6 +25,28 @@ function Demo({ piece, n }: { piece: Piece; n: number }): ReactNode {
   const [step, setStep] = useState(0);
   const [value, setValue] = useState(48250);
   const [flash, setFlash] = useState(new Set<string>());
+  const [on, setOn] = useState(true);
+  if (piece.kind === "interaction") return <MicroDemo id={piece.key} />;
+  if (piece.kind === "look") {
+    return (
+      <Look name={piece.key.replace("look-", "") as LookName} className="kit-look">
+        <Card>
+          <span className="kit-look-label">Due this week</span>
+          <strong className="kit-big">{inr(148250)}</strong>
+          <span className="kit-row">
+            <Pill status="pending" /> <Pill status="paid" /> <Pill status="overdue" />
+          </span>
+        </Card>
+        <Field label="Customer">{(id) => <input id={id} className="ui-input" defaultValue="Meera Interiors" />}</Field>
+        <Switch checked={on} onChange={setOn} label="Email the invoice" />
+        <div className="kit-row">
+          <Button>Send invoice</Button>
+          <Button variant="secondary">Save draft</Button>
+          <Button variant="danger">Cancel</Button>
+        </div>
+      </Look>
+    );
+  }
   switch (piece.key) {
     case "button":
       return (
@@ -175,6 +198,13 @@ function Demo({ piece, n }: { piece: Piece; n: number }): ReactNode {
       );
     case "timeline":
       return <Timeline items={[{ title: "Asked by Ravi", meta: "22 Dec, 10:02" }, { title: "Approved by Accounts", meta: "22 Dec, 10:40" }, { title: "Approved by the owner", meta: "22 Dec, 11:15" }]} />;
+    case "switch":
+      return (
+        <div className="kit-stack">
+          <Switch checked={on} onChange={setOn} label="Email the invoice" />
+          <Switch checked={!on} onChange={(v) => setOn(!v)} label="Send a WhatsApp reminder" />
+        </div>
+      );
     case "tooltip":
       return (
         <p>
@@ -263,11 +293,37 @@ function Entry({ piece }: { piece: Piece }) {
 
 export function Gallery() {
   const [kind, setKind] = useState<Kind | "all">("all");
+  const [look, setLook] = useState<LookName | "">("");
   const kinds = KINDS.filter((k) => kind === "all" || k.key === kind);
   return (
     <Toaster>
       <Tabs label="Show" value={kind} onChange={setKind} tabs={[{ key: "all", label: `Everything (${PIECES.length})` }, ...KINDS.map((k) => ({ key: k.key, label: `${k.name} (${PIECES.filter((p) => p.kind === k.key).length})` }))]} />
-      {kinds.map((k) => (
+      <p className="kit-row kit-look-pick">
+        <label htmlFor="kit-look">See every piece in a look</label>
+        <select id="kit-look" className="ui-input" value={look} onChange={(e) => setLook(e.target.value as LookName | "")}>
+          <option value="">The kit as it ships</option>
+          {LOOKS.map((l) => (
+            <option key={l} value={l}>
+              {PIECES.find((p) => p.key === `look-${l}`)?.name ?? l}
+            </option>
+          ))}
+        </select>
+      </p>
+      {look ? (
+        <>
+          {/* The looks' own demos stay outside, since looks don't nest. */}
+          {sections(kinds.filter((k) => k.key === "look"))}
+          <Look name={look}>{sections(kinds.filter((k) => k.key !== "look"))}</Look>
+        </>
+      ) : (
+        sections(kinds)
+      )}
+    </Toaster>
+  );
+}
+
+function sections(kinds: typeof KINDS) {
+  return kinds.map((k) => (
         <section key={k.key} className="kit-section" aria-labelledby={`kit-${k.key}`}>
           <div className="group-head">
             <h2 id={`kit-${k.key}`}>{k.name}</h2>
@@ -279,7 +335,5 @@ export function Gallery() {
             ))}
           </div>
         </section>
-      ))}
-    </Toaster>
-  );
+  ));
 }
