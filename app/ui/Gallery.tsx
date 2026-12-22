@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { Accordion, Button, Card, CountUp, DataTable, Drawer, EmptyState, Field, Illustration, inr, Look, LOOKS, Modal, Pill, Progress, Pulse, Skeleton, Stamp, Steps, Switch, Tabs, Tick, Timeline, Toaster, Tooltip, useToast, type Art, type LookName } from "@erp/ui";
+import { useEffect, useState, type ReactNode } from "react";
+import { Accordion, Button, Card, CountUp, DataTable, Drawer, EmptyState, Field, Illustration, inr, Look, LOOKS, Modal, Pill, Progress, Pulse, RollingNumber, Skeleton, Stamp, SuccessButton, Steps, Switch, Tabs, Tick, Timeline, Toaster, Tooltip, useToast, type Art, type LookName } from "@erp/ui";
 import { KINDS, PIECES, type Kind, type Piece } from "@erp/ui/gallery";
 import { MicroDemo } from "./Micro";
 
@@ -260,80 +260,256 @@ function Demo({ piece, n }: { piece: Piece; n: number }): ReactNode {
   }
 }
 
+/* ---------- Layout: cards, sections, index, specimen ---------- */
+
+/** Pieces whose demo needs the full width of the content column. */
+const WIDE = new Set(["table", "flash", "shared", "drawer"]);
+const LOOK_NAMES: Record<LookName, string> = Object.fromEntries(LOOKS.map((l) => [l, PIECES.find((p) => p.key === `look-${l}`)?.name ?? l])) as Record<LookName, string>;
+
+const SHORT: Record<LookName, string> = { neu: "Neu", soft: "Soft", glass: "Glass", clay: "Clay", brutal: "Brutal", aurora: "Aurora", skeuo: "Skeuo", neon: "Neon" };
+
+const ReplayIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" />
+  </svg>
+);
+const CopyIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="8" y="8" width="12" height="12" rx="2.5" />
+    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+  </svg>
+);
+
 function Entry({ piece }: { piece: Piece }) {
   const [n, setN] = useState(0);
-  const [showCode, setShowCode] = useState(false);
+  const [copied, setCopied] = useState(false);
   const replay = piece.kind === "effect" || piece.kind === "transition" || ["pill", "progress", "field"].includes(piece.key);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(piece.code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
   return (
-    <article className="kit-entry" id={piece.key}>
-      <div className="kit-demo" aria-label={`${piece.name}, live`}>
-        <Demo piece={piece} n={n} />
-      </div>
-      <div className="kit-text">
-        <h3>{piece.name}</h3>
-        <p>{piece.what}</p>
-        <p className="muted">
-          <strong>Use it:</strong> {piece.when}
-        </p>
-        <div className="kit-row">
-          {replay && (
-            <Button size="small" variant="secondary" onClick={() => setN(n + 1)}>
-              Play again
-            </Button>
-          )}
-          <Button size="small" variant="ghost" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
-            {showCode ? "Hide code" : "Show code"}
-          </Button>
+    <article className={["kit-card", WIDE.has(piece.key) && "kit-card--wide", piece.kind === "look" && "kit-card--look"].filter(Boolean).join(" ")} id={piece.key} aria-labelledby={`${piece.key}-name`}>
+      <div className="kit-stage">
+        <div className="kit-stage-inner" aria-label={`${piece.name}, live`}>
+          <Demo piece={piece} n={n} />
         </div>
-        {showCode && <pre className="kit-code">{piece.code}</pre>}
+        {replay && (
+          <button type="button" className="kit-tool kit-stage-replay" onClick={() => setN(n + 1)} aria-label={`Play ${piece.name} again`} title="Play again">
+            <ReplayIcon />
+          </button>
+        )}
       </div>
+      <div className="kit-card-body">
+        <h3 id={`${piece.key}-name`}>{piece.name}</h3>
+        <p>{piece.what}</p>
+        <p className="kit-when">
+          <strong>Use it.</strong> {piece.when}
+        </p>
+      </div>
+      <details className="kit-code">
+        <summary>
+          <span>Code</span>
+          <span className="kit-code-chev" aria-hidden="true" />
+        </summary>
+        <div className="kit-code-box">
+          <button type="button" className="kit-tool kit-code-copy" onClick={copy} aria-label={copied ? "Copied" : `Copy the ${piece.name} code`}>
+            <CopyIcon />
+            <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+          </button>
+          <pre>{piece.code}</pre>
+        </div>
+      </details>
     </article>
   );
 }
 
+function Section({ kind }: { kind: (typeof KINDS)[number] }) {
+  const pieces = PIECES.filter((p) => p.kind === kind.key);
+  return (
+    <section className="kit-section" id={`kit-${kind.key}`} aria-labelledby={`kit-${kind.key}-h`} data-kind={kind.key}>
+      <header className="kit-section-head">
+        <h2 id={`kit-${kind.key}-h`}>
+          {kind.name} <span className="kit-count">{pieces.length}</span>
+        </h2>
+        <p>{kind.blurb}</p>
+      </header>
+      <div className={kind.key === "illustration" ? "kit-grid kit-grid--art" : "kit-grid"}>
+        {pieces.map((p) => (
+          <Entry key={p.key} piece={p} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Which section is on screen, for the index. */
+function useCurrentKind() {
+  const [current, setCurrent] = useState<Kind>(KINDS[0]!.key);
+  useEffect(() => {
+    const els = [...document.querySelectorAll<HTMLElement>(".kit-section[data-kind]")];
+    if (!els.length || typeof IntersectionObserver === "undefined") return;
+    const seen = new Map<string, number>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set((e.target as HTMLElement).dataset.kind!, e.isIntersecting ? e.boundingClientRect.top : Infinity);
+        const best = [...seen.entries()].filter(([, top]) => top !== Infinity).sort((a, b) => Math.abs(a[1]) - Math.abs(b[1]))[0];
+        if (best) setCurrent(best[0] as Kind);
+      },
+      { rootMargin: "-20% 0px -60% 0px" },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+  return current;
+}
+
+function Swatches({ look, setLook }: { look: LookName | ""; setLook: (l: LookName | "") => void }) {
+  return (
+    <div className="kit-swatches" role="radiogroup" aria-label="Try a look on every piece">
+      {(["", ...LOOKS] as (LookName | "")[]).map((l) => (
+        <button key={l || "plain"} type="button" role="radio" aria-checked={look === l} className="kit-swatch" onClick={() => setLook(l)} title={l ? LOOK_NAMES[l] : "As it ships"} aria-label={l ? LOOK_NAMES[l] : "As it ships"}>
+          <span className={l ? `ui-look ui-look--${l} kit-swatch-face` : "kit-swatch-face kit-swatch-face--plain"} aria-hidden="true">
+            <span className="kit-swatch-sheet" />
+            <span className="kit-swatch-ink" />
+          </span>
+          <span className="kit-swatch-name" aria-hidden="true">{l ? SHORT[l] : "Plain"}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Index({ current, look, setLook }: { current: Kind; look: LookName | ""; setLook: (l: LookName | "") => void }) {
+  return (
+    <aside className="kit-rail" aria-label="UI kit contents">
+      <nav aria-label="Sections">
+        <ol className="kit-index">
+          {KINDS.map((k) => {
+            const pieces = PIECES.filter((p) => p.kind === k.key);
+            const on = k.key === current;
+            return (
+              <li key={k.key} className={on ? "kit-index-item kit-index-item--on" : "kit-index-item"}>
+                <a href={`#kit-${k.key}`} aria-current={on ? "location" : undefined}>
+                  <span>{k.name}</span>
+                  <span className="kit-count">{pieces.length}</span>
+                </a>
+                {on && (
+                  <ul className="kit-index-pieces">
+                    {pieces.map((p) => (
+                      <li key={p.key}>
+                        <a href={`#${p.key}`}>{p.name}</a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+      <div className="kit-rail-looks">
+        <h2 className="kit-rail-title">Try a look</h2>
+        <p className="kit-rail-note">Restyles every piece on this page.</p>
+        <Swatches look={look} setLook={setLook} />
+      </div>
+    </aside>
+  );
+}
+
 export function Gallery() {
-  const [kind, setKind] = useState<Kind | "all">("all");
   const [look, setLook] = useState<LookName | "">("");
-  const kinds = KINDS.filter((k) => kind === "all" || k.key === kind);
+  const current = useCurrentKind();
+  const rest = KINDS.filter((k) => k.key !== "look");
+  const looks = KINDS.filter((k) => k.key === "look");
   return (
     <Toaster>
-      <Tabs label="Show" value={kind} onChange={setKind} tabs={[{ key: "all", label: `Everything (${PIECES.length})` }, ...KINDS.map((k) => ({ key: k.key, label: `${k.name} (${PIECES.filter((p) => p.kind === k.key).length})` }))]} />
-      <p className="kit-row kit-look-pick">
-        <label htmlFor="kit-look">See every piece in a look</label>
-        <select id="kit-look" className="ui-input" value={look} onChange={(e) => setLook(e.target.value as LookName | "")}>
-          <option value="">The kit as it ships</option>
-          {LOOKS.map((l) => (
-            <option key={l} value={l}>
-              {PIECES.find((p) => p.key === `look-${l}`)?.name ?? l}
-            </option>
+      <div className="kit-layout">
+        <Index current={current} look={look} setLook={setLook} />
+        <div className="kit-content">
+          {rest.slice(0, 1).map((k) => (
+            <Wrap key={k.key} look={look}>
+              <Section kind={k} />
+            </Wrap>
           ))}
-        </select>
-      </p>
-      {look ? (
-        <>
-          {/* The looks' own demos stay outside, since looks don't nest. */}
-          {sections(kinds.filter((k) => k.key === "look"))}
-          <Look name={look}>{sections(kinds.filter((k) => k.key !== "look"))}</Look>
-        </>
-      ) : (
-        sections(kinds)
-      )}
+          {/* The looks' own demos stay outside the chosen look, since looks don't nest. */}
+          {looks.map((k) => (
+            <Section key={k.key} kind={k} />
+          ))}
+          <Wrap look={look}>
+            {rest.slice(1).map((k) => (
+              <Section key={k.key} kind={k} />
+            ))}
+          </Wrap>
+        </div>
+      </div>
     </Toaster>
   );
 }
 
-function sections(kinds: typeof KINDS) {
-  return kinds.map((k) => (
-        <section key={k.key} className="kit-section" aria-labelledby={`kit-${k.key}`}>
-          <div className="group-head">
-            <h2 id={`kit-${k.key}`}>{k.name}</h2>
-            <p>{k.blurb}</p>
+function Wrap({ look, children }: { look: LookName | ""; children: ReactNode }) {
+  return look ? (
+    <Look name={look} className="kit-wrap">
+      {children}
+    </Look>
+  ) : (
+    <>{children}</>
+  );
+}
+
+/** The hero: one invoice built from the kit. Paying it rolls the balance down and stamps it. */
+export function Specimen() {
+  const [paid, setPaid] = useState(false);
+  const [round, setRound] = useState(0);
+  return (
+    <Toaster>
+      <div className="kit-specimen" key={round}>
+        <Card copies className="kit-specimen-card">
+          <div className="kit-specimen-head">
+            <strong className="docno">INV-0042</strong>
+            <Pill key={paid ? "paid" : "due"} status={paid ? "paid" : "pending"} />
           </div>
-          <div className="kit-list-entries">
-            {PIECES.filter((p) => p.kind === k.key).map((p) => (
-              <Entry key={p.key} piece={p} />
-            ))}
+          <p className="kit-specimen-to">Meera Interiors, Chennai</p>
+          <dl className="kit-specimen-lines">
+            <div>
+              <dt>2 baby cribs</dt>
+              <dd>{inr(30000)}</dd>
+            </div>
+            <div>
+              <dt>GST 18%</dt>
+              <dd>{inr(5400)}</dd>
+            </div>
+          </dl>
+          <div className="kit-specimen-due">
+            <span>Balance due</span>
+            <strong>
+              <RollingNumber value={paid ? 0 : 35400} format={(x) => inr(x)} />
+            </strong>
           </div>
-        </section>
-  ));
+          <div className="kit-specimen-act">
+            {paid ? (
+              <>
+                <Stamp>PAID</Stamp>
+                <Button size="small" variant="ghost" onClick={() => (setPaid(false), setRound(round + 1))}>
+                  Start again
+                </Button>
+              </>
+            ) : (
+              <SuccessButton doneLabel="Paid" onAction={async () => {
+                await new Promise((r) => setTimeout(r, 900));
+                setTimeout(() => setPaid(true), 900);
+              }}>
+                Record payment of {inr(35400)}
+              </SuccessButton>
+            )}
+          </div>
+        </Card>
+      </div>
+    </Toaster>
+  );
 }

@@ -2497,6 +2497,12 @@ textarea.ui-input {
 }
 .ui-roll-digits {
   display: inline-flex;
+  align-items: flex-start;
+}
+.ui-roll-digits > span {
+  display: inline-block;
+  height: 1.15em;
+  line-height: 1.15em;
 }
 .ui-roll-col {
   display: inline-block;
